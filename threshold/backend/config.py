@@ -186,6 +186,18 @@ class Settings(BaseSettings):
     # also needs ALERTS_SEND_ENABLED=1 and SMTP (see the alerts settings).
     briefs_email_enabled: bool = False
 
+    # ── NGO portal (routers/ngos.py, services/ngos.py) ─────────────────────
+    # HMAC-SHA256 key for NGO dashboard session tokens. Empty: a random key is
+    # made at process start, so sessions end on restart and are not shared
+    # between instances.
+    ngo_session_secret: str = ""
+    # Lifetime of an NGO dashboard session token (minutes).
+    ngo_session_ttl_minutes: int = 30
+    # GET /ngos/nonce: max requests per client IP per minute (0 disables).
+    ngo_nonce_rate_limit: int = 30
+    # POST /ngos/register: max requests per client IP per hour (0 disables).
+    ngo_register_rate_limit: int = 5
+
     @property
     def cors_origin_list(self) -> list[str]:
         parsed = [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]

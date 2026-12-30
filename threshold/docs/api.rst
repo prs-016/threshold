@@ -218,3 +218,24 @@ See :doc:`verification`. Public and read-only (GET readable from any origin).
 - ``POST /api/v1/attestations/verify``: check a submitted row and proof (no writes).
 - ``GET /api/v1/regions/{region_id}/score`` now also returns
   ``data_attestation`` (the run its inputs came from, or ``null``).
+
+NGO portal
+----------
+
+See :doc:`ngos` for the signed messages, statuses and where donations come from.
+
+- ``GET /api/v1/ngos/nonce``: single-use nonce (5 minutes) and server time for
+  one wallet-signed registration or sign-in.
+- ``POST /api/v1/ngos/register``: apply with legal name, EIN, website, regions,
+  optional contact email and description, plus the wallet signature. The EIN
+  is checked on ProPublica's Nonprofit Explorer. 201 with the ``pending``
+  application.
+- ``GET /api/v1/ngos`` (``?region_id=``) and ``GET /api/v1/ngos/{id}``:
+  verified NGOs only. Never the contact email.
+- ``POST /api/v1/ngos/session``: ``{wallet, nonce, issued, signature}`` to a
+  short-lived session token.
+- ``GET /api/v1/ngos/me``, ``PATCH /api/v1/ngos/me``,
+  ``GET /api/v1/ngos/me/dashboard``, ``GET /api/v1/ngos/me/donations.csv``:
+  with ``Authorization: Bearer <token>``.
+- ``GET /api/v1/admin/ngos`` and ``POST /api/v1/admin/ngos/{id}/recheck``,
+  ``/approve``, ``/reject``, ``/revoke`` (**admin**).

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -221,25 +220,6 @@ def _build(db: Session, row, *, with_votes: bool):
     return ProposalResults(**payload, votes=records)
 
 
-def _consume_nonce(db: Session, nonce: str, now_iso: str) -> None:
-    row = db.execute(
-        text("SELECT expires_at, used_at FROM vote_nonces WHERE nonce = :n"), {"n": nonce}
-    ).fetchone()
-    if row is None:
-        raise svc.VoteRejected(400, "unknown nonce; request a new one")
-    if row.used_at is not None:
-        raise svc.VoteRejected(409, "nonce already used; request a new one")
-    expires = svc.parse_utc(row.expires_at)
-    if expires is None or svc.parse_utc(now_iso) >= expires:
-        raise svc.VoteRejected(410, "nonce expired; request a new one")
-    claimed = db.execute(
-        text("UPDATE vote_nonces SET used_at = :now WHERE nonce = :n AND used_at IS NULL"),
-        {"now": now_iso, "n": nonce},
-    ).rowcount
-    if claimed != 1:
-        raise svc.VoteRejected(409, "nonce already used; request a new one")
-
-
 # ──────────────────────────────────────────────────────────── endpoints ──
 @router.get(
     "/votes/nonce",
@@ -249,16 +229,7 @@ def _consume_nonce(db: Session, nonce: str, now_iso: str) -> None:
     dependencies=[Depends(limit_nonces)],
 )
 def get_vote_nonce(db: Session = Depends(get_db)) -> NonceResponse:
-    now = svc.now_utc()
-    issued = svc.iso(now)
-    expires = svc.iso(now + timedelta(seconds=svc.NONCE_TTL_SECONDS))
-    nonce = svc.new_nonce()
-    # Expired nonces are useless (the vote check rejects them), so drop them here.
-    db.execute(text("DELETE FROM vote_nonces WHERE expires_at < :now"), {"now": issued})
-    db.execute(
-        text("INSERT INTO vote_nonces (nonce, issued_at, expires_at, used_at) VALUES (:n, :i, :e, NULL)"),
-        {"n": nonce, "i": issued, "e": expires},
-    )
+    nonce, issued, expires = svc.issue_nonce(db)
     db.commit()
     return NonceResponse(
         nonce=nonce,
@@ -384,7 +355,7 @@ def cast_vote(proposal_id: str, payload: VoteRequest, db: Session = Depends(get_
         if settings.voting_require_donation and weight <= 0:
             raise svc.VoteRejected(403, "Only wallets with a verified Solana Pay donation can vote on this server")
         now_iso = svc.iso(now)
-        _consume_nonce(db, payload.nonce, now_iso)
+        svc.consume_nonce(db, payload.nonce, now_iso)
         params = {
             "p": proposal_id,
             "w": wallet,

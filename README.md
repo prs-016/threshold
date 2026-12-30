@@ -221,6 +221,7 @@ The full list, with comments, is in
 | `SNOWFLAKE_*` | backend, scripts | Optional Snowflake warehouse |
 | `VITE_API_URL` | frontend | Backend URL, baked in at build time |
 | `INGEST_BACKTEST_HISTORY` | backend | `1` also stores each Coral Reef Watch station's full daily history (back to 1985) for the Backtest page. Default off |
+| `NGO_SESSION_SECRET` | backend | HMAC key for NGO dashboard session tokens. Empty = a random key per process (sessions end on restart) |
 
 Never commit a real `.env`. `VITE_*` values end up in the browser, so they must
 never hold secrets.
@@ -520,6 +521,39 @@ region. The region page shows it with numbered, clickable sources, and
 
 Env vars: `BRIEFS_NEWS_LIMIT` (default 5), `BRIEFS_EMAIL_ENABLED` (default 0).
 More: [threshold/docs/briefs.rst](threshold/docs/briefs.rst).
+
+## NGO portal
+
+Charities working in THRESHOLD's regions can apply, get verified and follow
+what reached them.
+
+- **Sign up** (`/ngo/register`): legal name, US EIN, website, regions, an
+  optional contact email and a Solana wallet. The backend looks the EIN up on
+  ProPublica's Nonprofit Explorer (the same client the ingestion pipeline uses)
+  and stores what it returns: IRS name, city, state and NTEE code. An unknown
+  EIN or an IRS name that does not match is refused. The NGO proves it owns the
+  wallet by signing a single-use server nonce with `signMessage` (same nonce
+  and ed25519 check as donor voting; nothing goes on chain).
+- **Review**: applications start `pending`. An admin approves them on `/admin`
+  ("NGO applications") only when the EIN matched; they can also be rejected,
+  and verified NGOs revoked.
+- **Directory** (`/ngos`, `/ngos/:id`): verified NGOs only, with their regions,
+  IRS facts, payout wallet and the signed wallet proof. The contact email is
+  never shown publicly.
+- **Payout wallets**: opening a round on the Solana program now takes
+  `CHARITY_WALLETS` plus the wallets of verified NGOs working in the round's
+  region (max 8). `CHARITY_WALLETS` works as before.
+- **Dashboard** (`/ngo`): the NGO signs a nonce with its wallet and gets a
+  short-lived HMAC session token, kept in `sessionStorage` only. It shows
+  donations received (Solana Pay and round contributions to rounds that name
+  its EIN as partner, each linking to its receipt), totals by region, its
+  regions' current risk score, alert level and funding gap, active alerts, a
+  profile form (description, website, regions) and a CSV download.
+
+Only public organisation details are stored, plus the optional contact email.
+Env vars: `NGO_SESSION_SECRET`, `NGO_SESSION_TTL_MINUTES`,
+`NGO_NONCE_RATE_LIMIT`, `NGO_REGISTER_RATE_LIMIT`. More:
+[threshold/docs/ngos.rst](threshold/docs/ngos.rst).
 
 ## Credits
 

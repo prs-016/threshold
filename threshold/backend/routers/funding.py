@@ -75,7 +75,10 @@ def get_funding_rounds(db: Session = Depends(get_db)) -> list[FundingRoundSummar
                 fr.id, fr.region_id, r.name AS region_name, fr.title, fr.target_amount,
                 fr.raised_amount, fr.status, fr.deadline, fr.cost_multiplier,
                 r.primary_threat AS threat_type, fr.partner_ein,
-                CASE WHEN c.verified = 1 THEN c.name END AS partner_name
+                COALESCE(CASE WHEN c.verified = 1 THEN c.name END,
+                         (SELECT n.legal_name FROM ngos n WHERE n.status = 'verified'
+                          AND REPLACE(n.ein, '-', '') = REPLACE(fr.partner_ein, '-', '') LIMIT 1))
+                    AS partner_name
             FROM funding_rounds fr
             JOIN regions r ON r.id = fr.region_id
             LEFT JOIN charity_registry c ON c.ein = fr.partner_ein
@@ -99,7 +102,10 @@ def get_funding_round(round_id: str, db: Session = Depends(get_db)) -> FundingRo
                 fr.id, fr.region_id, r.name AS region_name, fr.title, fr.target_amount,
                 fr.raised_amount, fr.status, fr.deadline, fr.cost_multiplier,
                 r.primary_threat AS threat_type, fr.partner_ein,
-                CASE WHEN c.verified = 1 THEN c.name END AS partner_name
+                COALESCE(CASE WHEN c.verified = 1 THEN c.name END,
+                         (SELECT n.legal_name FROM ngos n WHERE n.status = 'verified'
+                          AND REPLACE(n.ein, '-', '') = REPLACE(fr.partner_ein, '-', '') LIMIT 1))
+                    AS partner_name
             FROM funding_rounds fr
             JOIN regions r ON r.id = fr.region_id
             LEFT JOIN charity_registry c ON c.ein = fr.partner_ein

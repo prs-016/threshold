@@ -251,8 +251,11 @@ def trigger_score_update_sync() -> RefreshResponse:
 INIT_DEADLINE_MARGIN_SECS = 3600  # stay clear of the program's 366-day limit
 
 
-def _charity_wallets(signer_pubkey) -> tuple[list, str]:
-    """CHARITY_WALLETS (valid, de-duplicated, max 8), else the signer as a demo wallet."""
+def _charity_wallets(signer_pubkey, db: Session | None = None, region_id: str | None = None) -> tuple[list, str]:
+    """CHARITY_WALLETS plus verified NGO wallets working in the round's region
+    (valid, de-duplicated, max 8), else the signer as a demo wallet.
+
+    Source: "env", "env+ngo", "ngo" or "signer_demo"."""
     from services import threshold_program as tp
 
     wallets: list = []
@@ -262,8 +265,19 @@ def _charity_wallets(signer_pubkey) -> tuple[list, str]:
             logger.warning("Ignoring invalid CHARITY_WALLETS entry")
         if key is not None and key not in wallets and key != tp.SYSTEM_PROGRAM_ID:
             wallets.append(key)
+    from_env = bool(wallets)
+    from_ngo = False
+    if db is not None:
+        from services.ngos import verified_wallets
+
+        for raw in verified_wallets(db, region_id):
+            key = tp.parse_pubkey(raw)
+            if key is not None and key not in wallets and key != tp.SYSTEM_PROGRAM_ID:
+                wallets.append(key)
+                from_ngo = True
     if wallets:
-        return wallets[: tp.MAX_CHARITIES], "env"
+        source = "env+ngo" if from_env and from_ngo else ("env" if from_env else "ngo")
+        return wallets[: tp.MAX_CHARITIES], source
     return [signer_pubkey], "signer_demo"
 
 
@@ -313,7 +327,7 @@ def init_round_on_chain(round_id: str, db: Session = Depends(get_db)) -> dict:
     clamped = deadline > max_deadline
     deadline = min(deadline, max_deadline)
 
-    wallets, wallet_source = _charity_wallets(solana_service.keypair.pubkey())
+    wallets, wallet_source = _charity_wallets(solana_service.keypair.pubkey(), db, row.region_id)
     try:
         result = solana_service.initialize_round(
             round_id=row.id,

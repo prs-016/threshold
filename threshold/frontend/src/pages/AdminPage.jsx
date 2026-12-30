@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import ConfirmDialog from "../components/Admin/ConfirmDialog";
+import NgoPanel from "../components/Admin/NgoPanel";
 import { AlertsPanel, FundingPanel, IngestionPanel, RescorePanel, SolanaPanel } from "../components/Admin/AdminPanels";
 import { adminApi, clearAdminToken, getAdminToken, setAdminToken } from "../utils/adminApi";
 
@@ -177,6 +178,7 @@ export default function AdminPage() {
           <FundingPanel requestWrite={requestWrite} result={results.funding} refreshKey={refreshKey} />
           <AlertsPanel requestWrite={requestWrite} result={results.alerts} refreshKey={refreshKey} onAuthError={onAuthError} />
           <SolanaPanel refreshKey={refreshKey} />
+          <NgoPanel requestWrite={requestWrite} result={results.ngos} refreshKey={refreshKey} onAuthError={onAuthError} />
         </div>
       )}
 

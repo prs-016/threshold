@@ -53,8 +53,13 @@ def create_funding_round(
         partner = db.execute(
             text("SELECT ein FROM charity_registry WHERE ein = :ein"), {"ein": payload.partner_ein}
         ).fetchone()
+        if partner is None:  # a verified NGO from the NGO portal can be a partner too
+            partner = db.execute(
+                text("SELECT ein FROM ngos WHERE status = 'verified' AND REPLACE(ein, '-', '') = :digits"),
+                {"digits": "".join(ch for ch in payload.partner_ein if ch.isdigit())},
+            ).fetchone()
         if partner is None:
-            raise HTTPException(status_code=422, detail="partner_ein is not in the charity registry")
+            raise HTTPException(status_code=422, detail="partner_ein is not in the charity registry or a verified NGO")
     round_id = f"round_{uuid.uuid4().hex[:10]}"
     db.execute(
         text(

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 from sqlalchemy import text
@@ -95,6 +95,10 @@ def _single_line(name: str, value: str) -> str:
     return value
 
 
+# Public name for other wallet-signed messages (services/ngos.py builds its own).
+single_line = _single_line
+
+
 def build_vote_message(proposal_id: str, option_id: str, nonce: str, issued: str) -> str:
     """The exact text the wallet signs. Fields may not contain line breaks."""
     return "\n".join(
@@ -108,8 +112,10 @@ def build_vote_message(proposal_id: str, option_id: str, nonce: str, issued: str
     )
 
 
-def verify_wallet_signature(wallet: str, message: str, signature_b58: str) -> str:
+def verify_wallet_signature(wallet: str, message: str, signature_b58: str, what: str = "vote") -> str:
     """Check an ed25519 signature (base58) by wallet (base58 pubkey) over message.
+
+    ``what`` names the signed thing in the 401 detail ("vote", "registration", ...).
 
     Returns the normalised wallet string. Raises VoteRejected(422) for a
     malformed key or signature and VoteRejected(401) for a bad signature.
@@ -126,11 +132,11 @@ def verify_wallet_signature(wallet: str, message: str, signature_b58: str) -> st
     except Exception:
         raise VoteRejected(422, "signature is not a base58 ed25519 signature") from None
     if not signature.verify(pubkey, message.encode("utf-8")):
-        raise VoteRejected(401, "signature does not match this wallet and vote")
+        raise VoteRejected(401, f"signature does not match this wallet and {what}")
     return str(pubkey)
 
 
-def check_issued(issued: str, now: Optional[datetime] = None) -> datetime:
+def check_issued(issued: str, now: Optional[datetime] = None, what: str = "vote") -> datetime:
     """The signed issued time must parse and be within the nonce lifetime of now."""
     now = now or now_utc()
     when = parse_utc(issued)
@@ -140,8 +146,52 @@ def check_issued(issued: str, now: Optional[datetime] = None) -> datetime:
     if age < -ISSUED_SKEW_SECONDS:
         raise VoteRejected(422, "issued is in the future")
     if age > NONCE_TTL_SECONDS + ISSUED_SKEW_SECONDS:
-        raise VoteRejected(410, "this signed vote has expired; sign again")
+        raise VoteRejected(410, f"this signed {what} has expired; sign again")
     return when
+
+
+def issue_nonce(db: Session, now: Optional[datetime] = None) -> tuple[str, str, str]:
+    """Store a fresh single-use nonce (NONCE_TTL_SECONDS). Returns (nonce, issued, expires_at).
+
+    Shared by every wallet-signed flow (votes, NGO registration and sign-in):
+    the signed messages start with different headers, so a signature for one
+    can never be replayed as another. The caller commits.
+    """
+    now = now or now_utc()
+    issued = iso(now)
+    expires = iso(now + timedelta(seconds=NONCE_TTL_SECONDS))
+    nonce = new_nonce()
+    # Expired nonces are useless (consume_nonce rejects them), so drop them here.
+    db.execute(text("DELETE FROM vote_nonces WHERE expires_at < :now"), {"now": issued})
+    db.execute(
+        text("INSERT INTO vote_nonces (nonce, issued_at, expires_at, used_at) VALUES (:n, :i, :e, NULL)"),
+        {"n": nonce, "i": issued, "e": expires},
+    )
+    return nonce, issued, expires
+
+
+def consume_nonce(db: Session, nonce: str, now_iso: str) -> None:
+    """Mark a nonce used, once. Raises VoteRejected (400 unknown, 409 used, 410 expired).
+
+    Call it after the signature check, so a bad request never burns a nonce.
+    The caller commits (or rolls back on a later error).
+    """
+    row = db.execute(
+        text("SELECT expires_at, used_at FROM vote_nonces WHERE nonce = :n"), {"n": nonce}
+    ).fetchone()
+    if row is None:
+        raise VoteRejected(400, "unknown nonce; request a new one")
+    if row.used_at is not None:
+        raise VoteRejected(409, "nonce already used; request a new one")
+    expires = parse_utc(row.expires_at)
+    if expires is None or parse_utc(now_iso) >= expires:
+        raise VoteRejected(410, "nonce expired; request a new one")
+    claimed = db.execute(
+        text("UPDATE vote_nonces SET used_at = :now WHERE nonce = :n AND used_at IS NULL"),
+        {"now": now_iso, "n": nonce},
+    ).rowcount
+    if claimed != 1:
+        raise VoteRejected(409, "nonce already used; request a new one")
 
 
 def donation_weights(db: Session, wallets: Iterable[str], cutoff: Optional[str] = None) -> dict[str, float]:

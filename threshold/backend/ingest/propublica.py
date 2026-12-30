@@ -90,3 +90,12 @@ def parse(payload: Any, ein: str) -> dict:
         "latest_revenue_year": revenue_year,
         "subsection_code": int(subsection) if str(subsection).isdigit() else None,
     }
+
+
+def parse_ntee(payload: Any) -> Optional[str]:
+    """organization.ntee_code (e.g. "C32"), or None when ProPublica gives none."""
+    org = payload.get("organization") if isinstance(payload, dict) else None
+    if not isinstance(org, dict):
+        return None
+    code = str(org.get("ntee_code") or "").strip().upper()
+    return code[:10] or None

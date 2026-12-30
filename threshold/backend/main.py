@@ -188,3 +188,7 @@ app.include_router(briefs_router.admin_router, prefix=f"{settings.api_v1_str}/ad
 from routers import matching as matching_router  # noqa: E402  (sponsor matching pools)
 
 app.include_router(matching_router.router, prefix=f"{settings.api_v1_str}/matching", tags=["matching"])
+
+from routers import ngos as ngos_router  # noqa: E402  (NGO sign-up, directory, dashboard and admin review)
+
+app.include_router(ngos_router.router, prefix=settings.api_v1_str, tags=["ngos"])

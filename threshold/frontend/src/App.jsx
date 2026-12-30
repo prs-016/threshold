@@ -34,6 +34,11 @@ const ReceiptPage = lazy(() => import("./pages/ReceiptPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 // Weekly region briefs, all regions on one page.
 const BriefPage = lazy(() => import("./pages/BriefPage"));
+// NGO portal: public directory and profiles, sign-up, and the wallet-signed NGO dashboard.
+const NgoDirectoryPage = lazy(() => import("./pages/NgoDirectoryPage"));
+const NgoProfilePage = lazy(() => import("./pages/NgoProfilePage"));
+const NgoRegisterPage = lazy(() => import("./pages/NgoRegisterPage"));
+const NgoDashboardPage = lazy(() => import("./pages/NgoDashboardPage"));
 
 function PageFallback() {
   return (
@@ -73,6 +78,10 @@ export function AppRoutes() {
             <Route path="/brief" element={<BriefPage />} />
             <Route path="/matching" element={<MatchingPage />} />
             <Route path="/matching/:poolId" element={<MatchingPoolPage />} />
+            <Route path="/ngos" element={<NgoDirectoryPage />} />
+            <Route path="/ngos/:ngoId" element={<NgoProfilePage />} />
+            <Route path="/ngo" element={<NgoDashboardPage />} />
+            <Route path="/ngo/register" element={<NgoRegisterPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

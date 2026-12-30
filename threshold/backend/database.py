@@ -461,6 +461,39 @@ _TABLES = (
         record_type TEXT,
         PRIMARY KEY (pool_id, donation_reference),
         FOREIGN KEY(pool_id) REFERENCES matching_pools(id)
+
+    # NGO portal: a charity's application and, once an admin approves it, its
+    # public profile and payout wallet. Only public organisation details plus an
+    # optional contact email (never shown publicly). status: pending | verified |
+    # rejected | revoked. ein_check: matched | unavailable (ProPublica could not
+    # be reached; an admin re-checks), or name_mismatch | not_found after such a
+    # re-check. wallet_message/wallet_signature keep the
+    # ed25519 proof that the applicant controls the wallet.
+    """
+    CREATE TABLE IF NOT EXISTS ngos (
+        id TEXT PRIMARY KEY,
+        legal_name TEXT NOT NULL,
+        ein TEXT NOT NULL,
+        website TEXT,
+        regions TEXT NOT NULL,
+        description TEXT,
+        contact_email TEXT,
+        wallet TEXT NOT NULL,
+        status TEXT NOT NULL,
+        ein_check TEXT NOT NULL,
+        ein_check_detail TEXT,
+        propublica_name TEXT,
+        city TEXT,
+        state TEXT,
+        ntee_code TEXT,
+        subsection_code INTEGER,
+        propublica_checked_at TEXT,
+        wallet_message TEXT NOT NULL,
+        wallet_signature TEXT NOT NULL,
+        status_reason TEXT,
+        reviewed_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
     )
     """,
 )

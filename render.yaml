@@ -89,6 +89,9 @@ services:
       # to email subscribers who opted in. Briefs themselves need no setting.
       - key: BRIEFS_EMAIL_ENABLED
         value: "0"
+      # HMAC key for NGO dashboard session tokens (Render makes a random one).
+      - key: NGO_SESSION_SECRET
+        generateValue: true
   # Alternative to Vercel: host the frontend as a free Render static site.
   # Uncomment, then set VITE_API_URL to the backend's onrender.com URL.
   # - type: web
