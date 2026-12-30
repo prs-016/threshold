@@ -44,7 +44,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sources", default=",".join(SOURCES), help=f"comma-separated subset of {', '.join(SOURCES)}")
     parser.add_argument("--show", type=int, default=3, help="rows to print per source")
+    parser.add_argument(
+        "--find-crw-stations",
+        metavar="WORDS",
+        help="list CRW virtual-station files whose names contain any of these comma-separated words, then exit",
+    )
     args = parser.parse_args(argv)
+    if args.find_crw_stations:
+        return find_crw_stations([w.strip().lower() for w in args.find_crw_stations.split(",") if w.strip()])
     sources = [s.strip() for s in args.sources.split(",") if s.strip()]
     unknown = set(sources) - set(SOURCES)
     if unknown:
@@ -72,6 +79,25 @@ def main(argv: list[str] | None = None) -> int:
                 print("   ERROR no rows parsed")
         print(f"   {'FAIL' if (errors or total == 0) else 'OK'}")
     return 1 if failed else 0
+
+
+def find_crw_stations(words: list[str]) -> int:
+    """Print station file names from CRW's data folder listing that match any word."""
+    import re
+
+    from ingest.config import CRW_VS_BASE_URL
+
+    with make_client() as client:
+        response = client.get(CRW_VS_BASE_URL)
+    if response.status_code != 200:
+        print(f"CRW listing answered HTTP {response.status_code}; open {CRW_VS_BASE_URL} in a browser instead")
+        return 1
+    names = sorted(set(re.findall(r'href="([A-Za-z0-9_\-]+)\.txt"', response.text)))
+    print(f"{len(names)} station files in the CRW listing")
+    for word in words:
+        hits = [n for n in names if word in n.lower()]
+        print(f"== {word}: {', '.join(hits) if hits else 'no match'}")
+    return 0
 
 
 if __name__ == "__main__":

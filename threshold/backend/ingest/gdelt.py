@@ -40,8 +40,21 @@ def request_params(query: str, mode: str) -> dict[str, Any]:
     return params
 
 
-def fetch(client: httpx.Client, query: str, mode: str) -> Any:
+# GDELT answers HTTP 429 when requests come too fast (shared CI and cloud IPs
+# hit this often). Back off and retry a few times before giving up.
+RETRY_WAITS_S = (10.0, 20.0, 40.0)
+
+
+def fetch(client: httpx.Client, query: str, mode: str, sleep=None) -> Any:
+    import time
+
+    sleep = sleep or time.sleep
     response = client.get(GDELT_DOC_URL, params=request_params(query, mode))
+    for wait in RETRY_WAITS_S:
+        if response.status_code != 429:
+            break
+        sleep(wait)
+        response = client.get(GDELT_DOC_URL, params=request_params(query, mode))
     response.raise_for_status()
     body = response.text.strip()
     if not body:

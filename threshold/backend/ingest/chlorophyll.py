@@ -66,10 +66,15 @@ def request_url(lat: float, lon: float, lat_descending: bool = False) -> str:
     return f"{dataset_url()}?{encode_query(query)}"
 
 
+# ERDDAP builds griddap answers on the fly and can take well over the 20 s
+# default for a multi-year request, so these requests get a longer timeout.
+ERDDAP_TIMEOUT_S = 90.0
+
+
 def fetch(client: httpx.Client, lat: float, lon: float) -> str:
-    response = client.get(request_url(lat, lon))
+    response = client.get(request_url(lat, lon), timeout=ERDDAP_TIMEOUT_S)
     if response.status_code in (400, 404) and not no_matching_results(response.text):
-        response = client.get(request_url(lat, lon, lat_descending=True))
+        response = client.get(request_url(lat, lon, lat_descending=True), timeout=ERDDAP_TIMEOUT_S)
     if response.status_code == 404 and no_matching_results(response.text):
         raise SourceError("ERDDAP chlorophyll: no matching results in the box")
     response.raise_for_status()

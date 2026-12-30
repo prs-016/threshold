@@ -148,7 +148,7 @@ def collect(
                         sleep(settings.ingest_gdelt_delay_s)  # GDELT asks for ~5 s between requests
                     first = False
                     try:
-                        payload = gdelt.fetch(client, query, mode)
+                        payload = gdelt.fetch(client, query, mode, sleep=sleep)
                         if mode == "artlist":
                             out.gdelt_articles.extend(gdelt.parse_artlist(payload, region_id))
                         else:
