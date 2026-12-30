@@ -100,6 +100,12 @@ def _run_sync(factory):
         return pool.submit(lambda: asyncio.run(factory())).result()
 
 
+def rpc_is_devnet_or_local(url: Optional[str]) -> bool:
+    """Only devnet or a local validator may receive writes; never mainnet (real SOL)."""
+    u = (url or "https://api.devnet.solana.com").lower()
+    return "devnet" in u or "localhost" in u or "127.0.0.1" in u
+
+
 def explorer_url(tx_hash: Optional[str], on_chain: bool) -> Optional[str]:
     if not tx_hash or not on_chain:
         return None
@@ -131,6 +137,9 @@ class SolanaService:
     def is_ready(self) -> bool:
         """True when an on-chain memo write will be attempted."""
         if not SOLANA_SDK_AVAILABLE or self.keypair is None:
+            return False
+        if not rpc_is_devnet_or_local(settings.solana_rpc_url):
+            logger.error("SOLANA_RPC_URL is not devnet/localnet; on-chain writes are disabled (devnet only).")
             return False
         return self.signer_source == "env" or bool(settings.solana_auto_airdrop)
 

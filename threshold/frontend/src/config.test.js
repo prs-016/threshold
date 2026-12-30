@@ -29,6 +29,7 @@ describe("resolveStripeKey", () => {
   it("accepts real-looking publishable keys only", () => {
     expect(resolveStripeKey({ VITE_STRIPE_PUBLISHABLE_KEY: "pk_test_51Abc" })).toBe("pk_test_51Abc");
     expect(resolveStripeKey({ VITE_STRIPE_PUBLISHABLE_KEY: "pk_test_placeholder" })).toBe("");
+    expect(resolveStripeKey({ VITE_STRIPE_PUBLISHABLE_KEY: "pk_live_51Abc" })).toBe("");
     expect(resolveStripeKey({ VITE_STRIPE_PUBLISHABLE_KEY: "sk_test_secret" })).toBe("");
     expect(resolveStripeKey({})).toBe("");
   });

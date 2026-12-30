@@ -47,6 +47,10 @@ services:
         sync: false
       - key: STRIPE_SECRET_KEY
         sync: false
+      # Needed with STRIPE_SECRET_KEY: raised totals only move on the
+      # payment_intent.succeeded webhook (POST /api/v1/funding/webhooks/stripe).
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
       # Devnet signer keypair as a JSON byte array. Devnet only.
       - key: SOLANA_KEYPAIR
         sync: false

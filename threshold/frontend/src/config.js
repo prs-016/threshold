@@ -26,10 +26,10 @@ export function resolveApiUrl(env = {}, warn = console.warn) {
   return DEV_API_URL;
 }
 
-/** Publishable keys only ever start with pk_test_ or pk_live_. */
+/** Test mode only: the backend refuses live secret keys, so only pk_test_ keys are accepted here. */
 export function resolveStripeKey(env = {}) {
   const raw = typeof env.VITE_STRIPE_PUBLISHABLE_KEY === "string" ? env.VITE_STRIPE_PUBLISHABLE_KEY.trim() : "";
-  if (!/^pk_(test|live)_[A-Za-z0-9]+$/.test(raw) || raw.includes("placeholder")) {
+  if (!/^pk_test_[A-Za-z0-9]+$/.test(raw) || raw.includes("placeholder")) {
     return "";
   }
   return raw;

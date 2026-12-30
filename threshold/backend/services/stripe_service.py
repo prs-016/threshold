@@ -106,7 +106,9 @@ class StripeService:
     def parse_webhook(self, payload: bytes, sig_header: Optional[str]) -> Any:
         if stripe is None or not settings.stripe_webhook_secret:
             raise StripeConfigError("Stripe webhooks are not configured (STRIPE_WEBHOOK_SECRET is empty).")
-        return stripe.Webhook.construct_event(payload, sig_header, settings.stripe_webhook_secret)
+        event = stripe.Webhook.construct_event(payload, sig_header, settings.stripe_webhook_secret)
+        # StripeObject is not a dict in stripe>=13 (no .get()); hand callers plain dicts.
+        return event.to_dict() if hasattr(event, "to_dict") else event
 
 
 stripe_service = StripeService()

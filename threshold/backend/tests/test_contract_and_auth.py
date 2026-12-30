@@ -308,3 +308,58 @@ def test_no_keypair_file_written() -> None:
 
     backend = Path(__file__).resolve().parents[1]
     assert not (backend / "services" / ".solana_key").exists()
+
+
+def test_stripe_webhook_succeeded_applies_contribution(client, monkeypatch) -> None:
+    """A signed payment_intent.succeeded event moves raised_amount once (real stripe parsing, no network)."""
+    import json
+    import time
+
+    import stripe
+
+    from config import settings
+    from database import SessionLocal
+    from sqlalchemy import text
+
+    secret = "whsec_unit_test"
+    monkeypatch.setattr(settings, "stripe_webhook_secret", secret)
+    with SessionLocal() as db:
+        db.execute(
+            text(
+                "INSERT INTO stripe_transactions (payment_intent_id, amount_usd, donor_email_hash, round_id, status, created_at)"
+                " VALUES ('pi_webhook_1', 15, NULL, 'round_bengal_bay', 'requires_payment_method', '2026-01-01T00:00:00')"
+            )
+        )
+        db.commit()
+    before = client.get("/api/v1/funding/rounds/round_bengal_bay").json()["raised_amount"]
+    payload = json.dumps({
+        "id": "evt_1", "object": "event", "type": "payment_intent.succeeded",
+        "data": {"object": {"id": "pi_webhook_1", "object": "payment_intent", "metadata": {"contribution_id": "ctb_x"}}},
+    })
+    ts = int(time.time())
+    sig = stripe.WebhookSignature._compute_signature(f"{ts}.{payload}", secret)
+    headers = {"stripe-signature": f"t={ts},v1={sig}", "content-type": "application/json"}
+    resp = client.post("/api/v1/funding/webhooks/stripe", content=payload, headers=headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"received": True, "handled": True}
+    # Replaying the same event must not double-count.
+    client.post("/api/v1/funding/webhooks/stripe", content=payload, headers=headers)
+    after = client.get("/api/v1/funding/rounds/round_bengal_bay").json()["raised_amount"]
+    assert after == before + 15
+
+
+def test_solana_writes_refused_off_devnet(monkeypatch) -> None:
+    from solders.keypair import Keypair
+
+    from config import settings
+    from services.solana_service import rpc_is_devnet_or_local, solana_service
+
+    assert rpc_is_devnet_or_local("https://api.devnet.solana.com")
+    assert rpc_is_devnet_or_local("http://127.0.0.1:8899")
+    assert not rpc_is_devnet_or_local("https://api.mainnet-beta.solana.com")
+    monkeypatch.setattr(solana_service, "keypair", Keypair())
+    monkeypatch.setattr(solana_service, "signer_source", "env")
+    monkeypatch.setattr(settings, "solana_rpc_url", "https://api.devnet.solana.com")
+    assert solana_service.is_ready is True
+    monkeypatch.setattr(settings, "solana_rpc_url", "https://api.mainnet-beta.solana.com")
+    assert solana_service.is_ready is False

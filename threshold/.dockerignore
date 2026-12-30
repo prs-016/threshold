@@ -1,10 +1,16 @@
 # Keep secrets, local databases and build output out of the Docker build context.
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
 *.db
+**/*.db
 *.sqlite
+**/*.sqlite
 *.sqlite3
+**/*.sqlite3
 .git
 **/.git
 **/__pycache__

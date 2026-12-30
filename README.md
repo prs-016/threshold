@@ -171,7 +171,7 @@ More detail: [threshold/docs/deploy.rst](threshold/docs/deploy.rst).
 ## Tests
 
 ```bash
-cd threshold/backend && python -m pytest -q
+cd threshold/backend && pip install -r requirements-dev.txt && python -m pytest -q
 cd threshold/frontend && npm test --if-present && npm run build
 cd threshold/blockchain && cargo test && node --test
 ```
