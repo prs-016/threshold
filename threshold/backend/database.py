@@ -472,6 +472,9 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("region_features", "nitrate_umol_l", "REAL"),
     # Data fingerprints: the attestation run the region's score inputs came from.
     ("regions", "attestation_run_id", "TEXT"),
+
+    # Weekly region brief by email (services/briefs.py): opt-in, off by default.
+    ("alert_subscriptions", "weekly_brief", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

@@ -44,6 +44,7 @@ export function AlertDialog({ regionId, label, onClose }) {
   const [channel, setChannel] = useState("webhook");
   const [target, setTarget] = useState("");
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
+  const [weeklyBrief, setWeeklyBrief] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
@@ -66,6 +67,8 @@ export function AlertDialog({ regionId, label, onClose }) {
   }, [onClose]);
 
   const emailOff = status?.email_enabled === false;
+  // Weekly brief email: offered only when the server has it switched on (off by default).
+  const briefOffered = channel === "email" && status?.weekly_brief_email_enabled === true;
 
   async function submit(e) {
     e.preventDefault();
@@ -85,7 +88,9 @@ export function AlertDialog({ regionId, label, onClose }) {
     }
     setSubmitting(true);
     try {
-      const res = await api.subscribeAlerts({ region_id: regionId, channel, target: target.trim(), threshold: value });
+      const payload = { region_id: regionId, channel, target: target.trim(), threshold: value };
+      if (briefOffered && weeklyBrief) payload.weekly_brief = true;
+      const res = await api.subscribeAlerts(payload);
       setResult(res);
     } catch (err) {
       if (err?.status === 409 && channel === "email") {
@@ -207,6 +212,21 @@ export function AlertDialog({ regionId, label, onClose }) {
               />
               <p className="mt-1 text-xs text-grey-mid">7 is where a region enters the critical window.</p>
             </div>
+
+            {briefOffered && (
+              <label className="flex items-start gap-2 text-sm text-grey-light">
+                <input
+                  type="checkbox"
+                  checked={weeklyBrief}
+                  onChange={(e) => setWeeklyBrief(e.target.checked)}
+                  className="mt-1"
+                />
+                <span>
+                  Also email me the weekly brief
+                  <span className="block text-xs text-grey-mid">Once a week, with a link to stop it in every email.</span>
+                </span>
+              </label>
+            )}
 
             {error && (
               <p role="alert" className="text-sm text-red-300" data-testid="alert-error">

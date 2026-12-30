@@ -103,3 +103,9 @@ export const api = {
   getBacktestCases: () => request("/api/v1/backtest/cases"),
   getBacktestCase: (caseId) => request(`/api/v1/backtest/cases/${encodeURIComponent(caseId)}`),
 };
+
+// Weekly region briefs (stored per ISO week; written by Gemini from cited facts, or from a template).
+api.getBriefsLatest = () => request("/api/v1/briefs/latest");
+api.getRegionBriefLatest = (id) => request(`/api/v1/briefs/regions/${encodeURIComponent(id)}/latest`);
+api.getRegionBriefs = (id, limit = 12) =>
+  request(`/api/v1/briefs/regions/${encodeURIComponent(id)}?limit=${encodeURIComponent(limit)}`);

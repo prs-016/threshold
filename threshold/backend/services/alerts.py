@@ -298,10 +298,14 @@ def region_url(region_id: str) -> Optional[str]:
     return f"{settings.alerts_app_url.rstrip('/')}/region/{quote(region_id, safe='')}"
 
 
-def send_verification_email(to: str, token: str, base: str, region_label: str, threshold: float) -> None:
+def send_verification_email(
+    to: str, token: str, base: str, region_label: str, threshold: float, weekly_brief: bool = False
+) -> None:
     body = (
         "Someone (hopefully you) asked THRESHOLD to email this address when "
-        f"{region_label} reaches a threshold proximity score of {threshold:g} or more.\n\n"
+        f"{region_label} reaches a threshold proximity score of {threshold:g} or more.\n"
+        + ("They also asked for the weekly region brief by email.\n" if weekly_brief else "")
+        + "\n"
         f"Confirm the subscription:\n{verify_url(base, token)}\n\n"
         "If this wasn't you, ignore this email. Nothing is sent until the link is opened, "
         f"and the request is deleted after {PENDING_EMAIL_TTL_DAYS} days.\n"

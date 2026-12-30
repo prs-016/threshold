@@ -85,6 +85,10 @@ services:
       # Frontend URL for region links in the public status feeds, e.g. https://threshold.vercel.app
       - key: PUBLIC_APP_URL
         sync: false
+      # Weekly region briefs by email: off. Set to "1" (with ALERTS_SEND_ENABLED=1 and SMTP)
+      # to email subscribers who opted in. Briefs themselves need no setting.
+      - key: BRIEFS_EMAIL_ENABLED
+        value: "0"
   # Alternative to Vercel: host the frontend as a free Render static site.
   # Uncomment, then set VITE_API_URL to the backend's onrender.com URL.
   # - type: web

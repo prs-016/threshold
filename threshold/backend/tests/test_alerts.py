@@ -418,7 +418,8 @@ def api(client):
 
 def test_status_endpoint(api):
     body = api.get("/api/v1/alerts/status").json()
-    assert body == {"email_enabled": False, "webhook_enabled": True, "send_enabled": False, "default_threshold": 7.0}
+    assert body == {"email_enabled": False, "webhook_enabled": True, "send_enabled": False, "default_threshold": 7.0,
+                    "weekly_brief_email_enabled": False}
 
 
 def test_email_subscribe_409_when_not_configured(api):

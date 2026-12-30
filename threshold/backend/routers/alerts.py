@@ -21,6 +21,7 @@ from database import get_db
 from rate_limit import SlidingWindowLimiter, client_ip
 from security import require_admin
 from services import alerts as svc
+from services import briefs as briefs_svc
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -44,6 +45,8 @@ class SubscribeRequest(BaseModel):
     channel: Literal["webhook", "email"]
     target: str = Field(..., min_length=3, max_length=2048)
     threshold: float = Field(default=svc.DEFAULT_THRESHOLD, gt=0, le=10)
+    # Email only: also send the weekly region brief (off by default; needs BRIEFS_EMAIL_ENABLED on the server).
+    weekly_brief: bool = False
 
 
 class SubscribeResponse(BaseModel):
@@ -61,6 +64,7 @@ class AlertsStatus(BaseModel):
     webhook_enabled: bool
     send_enabled: bool
     default_threshold: float
+    weekly_brief_email_enabled: bool = False
 
 
 @router.get("/status", response_model=AlertsStatus, summary="Which alert channels this server offers")
@@ -70,6 +74,7 @@ def alerts_status() -> AlertsStatus:
         webhook_enabled=True,
         send_enabled=bool(settings.alerts_send_enabled),
         default_threshold=svc.DEFAULT_THRESHOLD,
+        weekly_brief_email_enabled=briefs_svc.email_ready(),
     )
 
 
@@ -151,7 +156,10 @@ def subscribe(payload: SubscribeRequest, request: Request, db: Session = Depends
 
     if payload.channel == "email":
         try:
-            svc.send_verification_email(target, sub["verify_token"], base, region_label, threshold)
+            svc.send_verification_email(
+                target, sub["verify_token"], base, region_label, threshold,
+                weekly_brief=bool(payload.weekly_brief and briefs_svc.email_ready()),
+            )
         except svc.DeliveryError as exc:
             logger.warning("Alerts: verification email failed: %s", exc)
             raise HTTPException(status_code=502, detail="Could not send the confirmation email. Try again later.") from exc
@@ -182,6 +190,8 @@ def subscribe(payload: SubscribeRequest, request: Request, db: Session = Depends
         ),
         sub,
     )
+    if payload.channel == "email" and payload.weekly_brief and briefs_svc.email_ready():
+        briefs_svc.set_weekly_brief(db, sub["id"], True)  # sent only after the confirmation link is opened
     db.commit()
     return SubscribeResponse(
         id=sub["id"], status=status, channel=sub["channel"], region_id=region_id, threshold=threshold, message=message,

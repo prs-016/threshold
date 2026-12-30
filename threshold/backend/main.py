@@ -179,3 +179,8 @@ app.include_router(open_data_router.export_router, prefix=f"{settings.api_v1_str
 from routers import attestations as attestations_router  # noqa: E402  (data fingerprints: Merkle roots, proofs)
 
 app.include_router(attestations_router.router, prefix=f"{settings.api_v1_str}/attestations", tags=["attestations"])
+
+from routers import briefs as briefs_router  # noqa: E402  (weekly region briefs)
+
+app.include_router(briefs_router.router, prefix=f"{settings.api_v1_str}/briefs", tags=["briefs"])
+app.include_router(briefs_router.admin_router, prefix=f"{settings.api_v1_str}/admin", tags=["admin"])

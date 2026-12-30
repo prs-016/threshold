@@ -73,6 +73,13 @@ export default function useRegionBrief(regionId) {
     dependencies: [regionId],
   });
 
+  // Stored weekly brief (404 until one is written). Kept out of `loading` like the model score.
+  const weeklyBriefState = useApiResource({
+    endpoint: regionId ? `/api/v1/briefs/regions/${encodeURIComponent(regionId)}/latest` : null,
+    enabled: Boolean(regionId),
+    dependencies: [regionId],
+  });
+
   const loading =
     regionState.loading ||
     trajectoryState.loading ||
@@ -93,6 +100,8 @@ export default function useRegionBrief(regionId) {
     scoreBreakdown: region ? summarizeDrivers(region, scoreState.error ? null : scoreState.data) : [],
     modelScore: scoreState.error ? null : scoreState.data ?? null,
     modelScoreLoading: scoreState.loading,
+    weeklyBrief: weeklyBriefState.error ? null : weeklyBriefState.data ?? null,
+    weeklyBriefLoading: weeklyBriefState.loading,
     regionLoading: regionState.loading,
     regionError: regionState.error,
     loading,

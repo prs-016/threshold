@@ -2,6 +2,7 @@
 
 GET /api/v1/feeds/status.json        JSON Feed 1.1 of region status changes
 GET /api/v1/feeds/status.rss         RSS 2.0 of the same items
+                                     (both also list stored weekly briefs; ?briefs=false leaves them out)
 GET /api/v1/export/regions/{id}.csv  the region's stored time series (every column)
 GET /api/v1/export/regions/{id}.json the same rows plus metadata
 GET /api/v1/export/regions/{id}/meta.json  columns, sources, licence notes
@@ -25,6 +26,7 @@ from sqlalchemy.orm import Session
 from config import settings
 from database import SessionLocal, get_db, get_last_data_refresh
 from services import open_data as od
+from services import briefs as briefs_svc
 
 feeds_router = APIRouter()
 export_router = APIRouter()
@@ -55,6 +57,13 @@ def _feed_changes(db: Session, region: Optional[str], limit: int) -> list[od.Sta
     return od.newest_first(od.load_changes(db, region), limit)
 
 
+BRIEFS_Q = Query(default=True, description="Also list stored weekly region briefs as items")
+
+
+def _brief_rows(db: Session, region: Optional[str], limit: int, include: bool) -> list[dict]:
+    return briefs_svc.feed_rows(db, region, limit) if include else []
+
+
 # ---------------------------------------------------------------------------
 # Feeds
 # ---------------------------------------------------------------------------
@@ -67,10 +76,15 @@ def status_json_feed(
     request: Request,
     region: Optional[str] = Query(default=None, description="Only this region id"),
     limit: int = Query(default=FEED_DEFAULT_LIMIT, ge=1, le=FEED_MAX_LIMIT),
+    briefs: bool = BRIEFS_Q,
     db: Session = Depends(get_db),
 ) -> Response:
     changes = _feed_changes(db, region, limit)
     body = od.json_feed(changes, app_url=_app_url(), feed_url=str(request.url), last_refresh=get_last_data_refresh(db))
+    brief_rows = _brief_rows(db, region, limit, briefs)
+    if brief_rows:
+        extra = [briefs_svc.json_feed_item(b, od.region_page_url(_app_url(), b["region_id"])) for b in brief_rows]
+        body["items"] = briefs_svc.merge_json_items(body["items"], extra, limit)
     return Response(
         content=json.dumps(body, ensure_ascii=False),
         media_type=od.JSON_FEED_MEDIA_TYPE,
@@ -88,6 +102,7 @@ def status_rss_feed(
     request: Request,
     region: Optional[str] = Query(default=None, description="Only this region id"),
     limit: int = Query(default=FEED_DEFAULT_LIMIT, ge=1, le=FEED_MAX_LIMIT),
+    briefs: bool = BRIEFS_Q,
     db: Session = Depends(get_db),
 ) -> Response:
     changes = _feed_changes(db, region, limit)
@@ -97,6 +112,9 @@ def status_rss_feed(
         feed_url=str(request.url),
         site_url=str(request.base_url).rstrip("/"),
         last_refresh=get_last_data_refresh(db),
+    )
+    body = briefs_svc.merge_rss(
+        body, _brief_rows(db, region, limit, briefs), lambda rid: od.region_page_url(_app_url(), rid), limit
     )
     return Response(content=body, media_type=od.RSS_MEDIA_TYPE, headers={"Cache-Control": CACHE_CONTROL})
 

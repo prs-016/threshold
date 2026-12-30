@@ -178,6 +178,14 @@ class Settings(BaseSettings):
     # ingestion runs; older runs keep only their roots. 0 keeps every run.
     attestation_keep_leaf_runs: int = 10
 
+    # ── Weekly region briefs (routers/briefs.py, services/briefs.py) ───────
+    # Written with GEMINI_API_KEY when set, else from a fixed template.
+    # GDELT headlines given to the brief per region and week.
+    briefs_news_limit: int = 5
+    # Email the weekly brief to email subscribers who opted in. Off by default;
+    # also needs ALERTS_SEND_ENABLED=1 and SMTP (see the alerts settings).
+    briefs_email_enabled: bool = False
+
     @property
     def cors_origin_list(self) -> list[str]:
         parsed = [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]

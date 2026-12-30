@@ -1,0 +1,58 @@
+# Writes last week's region briefs by calling the backend's admin endpoint.
+# Runs every Monday and on demand (Actions tab > "Weekly region briefs" > Run workflow).
+#
+# Needs two repository settings (Settings > Secrets and variables > Actions):
+#   secret   ADMIN_TOKEN          the same value as the backend's ADMIN_TOKEN
+#   variable THRESHOLD_API_URL    the backend's public URL, e.g. https://<your-service>.onrender.com
+# Without them the job prints a notice and stops. A week that is already stored
+# is skipped unless "force" is set.
+name: Weekly region briefs
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      week:
+        description: "ISO week like 2026-W52 (empty = the last complete week)"
+        required: false
+        default: ""
+      force:
+        description: "Rewrite briefs that are already stored"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Call POST /api/v1/admin/briefs/generate
+        env:
+          API_URL: ${{ vars.THRESHOLD_API_URL }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          WEEK: ${{ github.event.inputs.week }}
+          FORCE: ${{ github.event.inputs.force }}
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$ADMIN_TOKEN" ]; then
+            echo "::notice::Set the THRESHOLD_API_URL variable and the ADMIN_TOKEN secret to enable weekly briefs."
+            exit 0
+          fi
+          case "$API_URL" in https://*) ;; *) echo "::error::THRESHOLD_API_URL must start with https://"; exit 1 ;; esac
+          if [ -n "$WEEK" ] && ! printf '%s' "$WEEK" | grep -Eq '^[0-9]{4}-W[0-9]{2}$'; then
+            echo "::error::week must look like 2026-W52"; exit 1
+          fi
+          query="force=$([ "$FORCE" = "true" ] && echo true || echo false)"
+          [ -n "$WEEK" ] && query="$query&week=$WEEK"
+          # The free Render plan sleeps when idle: wake it first (ignore the result).
+          curl -sS -o /dev/null --max-time 90 "${API_URL%/}/health" || true
+          status=$(curl -sS -o response.json -w '%{http_code}' --max-time 600 -X POST \
+            -H "X-Admin-Token: $ADMIN_TOKEN" "${API_URL%/}/api/v1/admin/briefs/generate?$query")
+          cat response.json; echo
+          if [ "$status" != "200" ]; then
+            echo "::error::Brief generation answered HTTP $status"; exit 1
+          fi

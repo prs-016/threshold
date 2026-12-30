@@ -29,6 +29,8 @@ const EmbedPage = lazy(() => import("./pages/EmbedPage"));
 const ReceiptPage = lazy(() => import("./pages/ReceiptPage"));
 // Operator dashboard: reachable by URL only (not in the navbar), own chunk.
 const AdminPage = lazy(() => import("./pages/AdminPage"));
+// Weekly region briefs, all regions on one page.
+const BriefPage = lazy(() => import("./pages/BriefPage"));
 
 function PageFallback() {
   return (
@@ -65,6 +67,7 @@ export function AppRoutes() {
             <Route path="/vote" element={<VotePage />} />
             <Route path="/backtest" element={<BacktestPage />} />
             <Route path="/admin" element={<AdminPage />} />
+            <Route path="/brief" element={<BriefPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

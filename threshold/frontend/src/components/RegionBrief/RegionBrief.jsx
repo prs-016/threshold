@@ -14,6 +14,7 @@ import NewsFeed from "./NewsFeed";
 import StressSignalDashboard from "./StressSignalDashboard";
 import ThresholdScoreBreakdown from "./ThresholdScoreBreakdown";
 import AlertSignup from "../Alerts/AlertSignup";
+import WeeklyBrief from "../WeeklyBrief/WeeklyBrief";
 
 export default function RegionBrief({
   regionId,
@@ -127,6 +128,8 @@ export default function RegionBrief({
 
         <LatestReadings region={region} />
       </section>
+
+      <WeeklyBrief regionId={region.id ?? regionId} brief={brief.weeklyBrief} loading={brief.weeklyBriefLoading} />
 
       <ThresholdScoreBreakdown score={score} primaryDriver={region.primary_driver} breakdown={scoreBreakdown} />
       <StressSignalDashboard signals={regionSignals} regionName={region.name} />

@@ -466,6 +466,35 @@ devnet in an SPL Memo; without one it is stored as not on chain.
 Env var: `ATTESTATION_KEEP_LEAF_RUNS` (proof rows kept for the newest N runs,
 default 10). More: [threshold/docs/verification.rst](threshold/docs/verification.rst).
 
+## Weekly region briefs
+
+Each week every region gets a short brief (about 120 to 180 words) built only
+from stored data: the daily score and its change over the ISO week, Degree
+Heating Weeks, SST anomaly, CO2, chlorophyll, the funding gap, open rounds,
+contributions recorded that week and the GDELT headlines stored for the
+region. The region page shows it with numbered, clickable sources, and
+`/brief` ("This week") shows all regions.
+
+- With `GEMINI_API_KEY`, Gemini gets only those facts, each with an id, and
+  must cite ids. Sentences that cite an id that was not given, or hold a number
+  that is not in the facts, are dropped. If too little is left, or the call
+  fails, the brief comes from a fixed template. Without a key the template is
+  always used. Each brief says which (`method`, `note`).
+- Stored in `region_briefs`, one row per region and week; a stored week is only
+  rewritten with `force=true`.
+- `POST /api/v1/admin/briefs/generate?week=2026-W52&force=false` (admin token;
+  default week: the last complete one). `.github/workflows/weekly-briefs.yml`
+  calls it every Monday (needs the `ADMIN_TOKEN` secret and a
+  `THRESHOLD_API_URL` variable).
+- `GET /api/v1/briefs/latest`, `/api/v1/briefs/regions/{id}/latest`,
+  `/api/v1/briefs/regions/{id}` (past weeks). The status feeds list briefs too
+  (`?briefs=false` to leave them out).
+- Opt-in weekly email for email alert subscribers: off unless
+  `BRIEFS_EMAIL_ENABLED=1` and email alerts are configured.
+
+Env vars: `BRIEFS_NEWS_LIMIT` (default 5), `BRIEFS_EMAIL_ENABLED` (default 0).
+More: [threshold/docs/briefs.rst](threshold/docs/briefs.rst).
+
 ## Credits
 
 - **Prakhar Shah**: project lead and maintainer.
