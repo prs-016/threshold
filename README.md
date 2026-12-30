@@ -99,6 +99,24 @@ rounds from chain.
 
 Details: [threshold/docs/blockchain.rst](threshold/docs/blockchain.rst).
 
+### Donation receipts
+
+After a demo pledge, a Stripe test payment or a Solana Pay donation, the donate
+modal offers **View receipt**: a shareable page at `/receipt/<id>` (the id is
+the contribution id, or any of the record's or payment's signatures). It shows
+the round, region, amount, time, record type and Explorer links, and checks the
+record against devnet: `GET /api/v1/receipts/{id}` fetches the transaction
+(`getTransaction`, jsonParsed, cached 10 minutes) and confirms that the memo or
+program call carries the same round, amount and contribution id
+(`verification.verified` is `true`/`false` with a reason; `null` with "not on
+chain" for local records). `GET /api/v1/receipts/{id}/badge.svg` is an
+embeddable badge ("Donated $X to <region> · verified on Solana devnet", or
+"· recorded"); the page has the copyable embed code, a copy-link button and
+X/LinkedIn share links (intent URLs only; the app posts nothing). Receipts never
+contain the donor's email or its hash. A card payment's receipt appears once
+Stripe's webhook has recorded it. Details:
+[threshold/docs/receipts.rst](threshold/docs/receipts.rst).
+
 ## Architecture
 
 ```text

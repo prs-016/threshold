@@ -21,3 +21,4 @@ model layer, and a Solana Anchor program plus devnet memo ledger.
    alerts
 
    embed
+   receipts

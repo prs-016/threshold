@@ -127,6 +127,7 @@ describe("Solana Pay in the donate modal", () => {
       `https://explorer.solana.com/tx/${SIG}?cluster=devnet`
     );
     expect(screen.getByRole("link", { name: /View THRESHOLD record/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View receipt" })).toHaveAttribute("href", "/receipt/ctb_0123456789abcdef");
 
     // Polling stops once paid.
     await act(async () => {

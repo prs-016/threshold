@@ -57,6 +57,11 @@ Funding and fund flows
 - ``GET /api/v1/fund/ledger``: recent on-chain records (``record_type`` program, memo or mock).
 - ``POST /api/v1/admin/chain/init-round/{round_id}``: open a round in the Anchor program (**admin**).
 - ``GET /api/v1/fund/transparency``: totals for the transparency view.
+- ``GET /api/v1/receipts/{id}``: a donation receipt by contribution id or
+  transaction signature, with an on-chain ``verification`` block (see
+  :doc:`receipts`). 404 for an unknown id. Never includes donor data.
+- ``GET /api/v1/receipts/{id}/badge.svg``: embeddable SVG badge for that
+  receipt (``Cache-Control: public, max-age=600``).
 
 Impact (Solana-verified rounds)
 -------------------------------

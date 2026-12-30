@@ -5,6 +5,7 @@ import { isSolanaSignature, solanaExplorerTxUrl } from "../../config";
 import { api } from "../../utils/api";
 import { isExplorerUrl } from "../../utils/ledger";
 import { encodeQr, qrToSvgPath } from "../../utils/qr";
+import { ReceiptLink } from "./ReceiptLink";
 
 export const POLL_MS = 3000;
 const QR_BORDER = 4;
@@ -167,6 +168,7 @@ export default function SolanaPayPanel({ roundId, amount, onClose }) {
             </div>
           )}
         </div>
+        <ReceiptLink receiptId={status.contribution_id ?? request?.contribution_id} />
         <button
           type="button"
           onClick={onClose}

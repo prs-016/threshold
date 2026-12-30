@@ -4,6 +4,7 @@ import { ExternalLink, Globe, Info, ShieldCheck, X } from "lucide-react";
 
 import { HAS_STRIPE, STRIPE_PUBLISHABLE_KEY, isSolanaSignature, solanaExplorerTxUrl } from "../../config";
 import { api } from "../../utils/api";
+import { ReceiptLink } from "./ReceiptLink";
 import SolanaPayPanel from "./SolanaPayPanel";
 
 const PRESETS = ["25", "50", "100", "500"];
@@ -44,7 +45,8 @@ export function readContribution(data = {}) {
   // The backend sets on_chain=false for mock or locally recorded hashes.
   const chainStatus = data.on_chain === false ? "mock" : (data.solana_status ?? data.blockchain_status ?? null);
   const isDemo = data.status === "demo_pledge" || (!clientSecret && !data.stripe_payment_intent);
-  return { clientSecret, txHash, chainStatus, isDemo, status: data.status ?? null };
+  const contributionId = typeof data.contribution_id === "string" ? data.contribution_id : null;
+  return { clientSecret, txHash, chainStatus, isDemo, status: data.status ?? null, contributionId };
 }
 
 function chainLooksReal(txHash, chainStatus) {
@@ -53,7 +55,7 @@ function chainLooksReal(txHash, chainStatus) {
 }
 
 function ResultPanel({ result, onClose }) {
-  const { kind, txHash, chainStatus, amount, note } = result;
+  const { kind, txHash, chainStatus, amount, note, receiptId } = result;
   const onChain = chainLooksReal(txHash, chainStatus);
   const heading = kind === "paid" ? "Test payment confirmed" : "Demo pledge recorded";
 
@@ -104,6 +106,7 @@ function ResultPanel({ result, onClose }) {
         )}
       </div>
 
+      <ReceiptLink receiptId={receiptId} />
       <button
         type="button"
         onClick={onClose}
@@ -166,6 +169,8 @@ function DemoPledgeForm({ roundId, amount, onDone }) {
         amount,
         txHash: info.txHash,
         chainStatus: info.chainStatus,
+        // An unpaid PaymentIntent is never recorded, so it has no receipt.
+        receiptId: info.clientSecret ? null : info.contributionId,
         note: info.clientSecret
           ? "The server opened a Stripe test PaymentIntent, but this build has no Stripe publishable key, so no card was collected or charged."
           : null,
@@ -221,6 +226,7 @@ function CardPaymentForm({ roundId, amount, onDone }) {
           amount,
           txHash: info.txHash,
           chainStatus: info.chainStatus,
+          receiptId: info.contributionId,
           note: "The server is in demo mode, so your card was not charged.",
         });
         return;
@@ -237,6 +243,8 @@ function CardPaymentForm({ roundId, amount, onDone }) {
         amount,
         txHash: info.txHash,
         chainStatus: info.chainStatus,
+        // Recorded once Stripe's webhook confirms the payment; the receipt page says so until then.
+        receiptId: paymentIntent?.status === "succeeded" ? info.contributionId : null,
         note: paymentIntent?.status === "succeeded" ? null : `Stripe status: ${paymentIntent?.status ?? "unknown"}.`,
       });
     } catch (err) {

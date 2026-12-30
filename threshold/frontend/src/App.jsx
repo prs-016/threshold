@@ -20,6 +20,8 @@ const ImpactRoundPage = lazy(() => import("./pages/ImpactRoundPage"));
 const ComparePage = lazy(() => import("./pages/ComparePage"));
 // Embeddable NGO widget: its own small chunk, rendered without the app chrome.
 const EmbedPage = lazy(() => import("./pages/EmbedPage"));
+// Shareable donation receipt (no nav link; reached from the donate modal or a shared URL).
+const ReceiptPage = lazy(() => import("./pages/ReceiptPage"));
 
 function PageFallback() {
   return (
@@ -50,6 +52,7 @@ export function AppRoutes() {
             <Route path="/impact/:roundId" element={<ImpactRoundPage />} />
 
             <Route path="/compare" element={<ComparePage />} />
+            <Route path="/receipt/:receiptId" element={<ReceiptPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

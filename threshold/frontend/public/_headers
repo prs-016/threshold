@@ -49,3 +49,6 @@
 
 /impact
   Content-Security-Policy: frame-ancestors 'self'
+
+/receipt/*
+  Content-Security-Policy: frame-ancestors 'self'

@@ -158,3 +158,7 @@ app.include_router(impact.router, prefix=f"{settings.api_v1_str}/impact", tags=[
 from routers import alerts as alerts_router  # noqa: E402
 
 app.include_router(alerts_router.router, prefix=f"{settings.api_v1_str}/alerts", tags=["alerts"])
+
+from routers import receipts as receipts_router  # noqa: E402  (verifiable donation receipts)
+
+app.include_router(receipts_router.router, prefix=f"{settings.api_v1_str}/receipts", tags=["receipts"])

@@ -88,4 +88,7 @@ export const api = {
 
   // Public widget fields (any origin, cached 5 min): id, name, score, alert, coverage, data date.
   getRegionSummary: (id) => request(`/api/v1/regions/${encodeURIComponent(id)}/summary`),
+
+  // Verifiable donation receipt (contribution id or transaction signature).
+  getReceipt: (id) => request(`/api/v1/receipts/${encodeURIComponent(id)}`),
 };
