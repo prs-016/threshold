@@ -48,6 +48,23 @@ Funding and fund flows
 - ``POST /api/v1/admin/chain/init-round/{round_id}``: open a round in the Anchor program (**admin**).
 - ``GET /api/v1/fund/transparency``: totals for the transparency view.
 
+Impact (Solana-verified rounds)
+-------------------------------
+
+- ``GET /api/v1/impact/rounds``: every funding round with raised/target,
+  tranche timeline, progress reports, impact scores and charity wallets, and a
+  ``source`` of ``chain``, ``database`` or ``unavailable``. Chain reads are
+  cached for 60 s.
+- ``GET /api/v1/impact/rounds/{round_id}``: one round, plus its ledger records
+  with Explorer links. 404 for an unknown round.
+- ``POST /api/v1/impact/rounds/{round_id}/progress-report`` (**admin**):
+  ``{"report_hash": "...", "report_url": "https://..."}`` (either one).
+  Runs ``submit_progress_report`` on devnet, else a memo or mock record.
+  409 before the first tranche or when every released tranche has a report.
+- ``POST /api/v1/impact/rounds/{round_id}/impact`` (**admin**):
+  ``{"pre_score": 0-100, "post_score": 0-100}``. Runs ``record_impact`` on
+  devnet, else a memo or mock record. 409 before the first tranche.
+
 Counterfactuals and charities
 -----------------------------
 

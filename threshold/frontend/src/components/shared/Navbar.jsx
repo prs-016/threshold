@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Activity, ShieldAlert, Target, Compass, Database, ScrollText, Satellite } from 'lucide-react';
+import { Sprout } from 'lucide-react';
 
 export default function Navbar() {
   const loc = useLocation();
@@ -38,6 +39,9 @@ export default function Navbar() {
           </Link>
           <Link to="/ledger" className={getLinkClass('/ledger')}>
             <ScrollText className="h-4 w-4"/> <span>Ledger</span>
+          </Link>
+          <Link to="/impact" className={path.startsWith('/impact') ? getLinkClass(path) : getLinkClass('/impact')}>
+            <Sprout className="h-4 w-4"/> <span>Impact</span>
           </Link>
           <Link to="/sources" className={getLinkClass('/sources')}>
             <Satellite className="h-4 w-4"/> <span>Sources</span>

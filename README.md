@@ -78,6 +78,18 @@ neither set, Solana Pay answers 409). Devnet USDC comes from Circle's faucet
 (mint `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`); 1 devnet USDC is counted
 as 1 USD.
 
+**Impact page** (`/impact`, `/impact/:roundId`). For each funding round it
+shows raised against target, the three-step tranche timeline with Explorer
+links, progress report hashes and before/after impact scores, read from the
+round's account on the program (`GET /api/v1/impact/rounds`, cached 60 s). A
+round gets the "Verified on Solana devnet" badge only when its values came from
+chain; otherwise it shows the app's database records with a note. Impact
+scores stay empty ("Not reported yet") until `record_impact` is called.
+Admins file reports and scores with
+`POST /api/v1/impact/rounds/{round_id}/progress-report` and `/impact`.
+`SOLANA_AUTHORITY_PUBKEY` lets a backend without the signer key still read
+rounds from chain.
+
 Details: [threshold/docs/blockchain.rst](threshold/docs/blockchain.rst).
 
 ## Architecture
@@ -174,6 +186,7 @@ The full list, with comments, is in
 | `SOLANA_KEYPAIR` | backend | Devnet signer (JSON byte array or base58). Empty = mocked writes |
 | `SOLANA_PROGRAM_ID` | backend, client | Anchor program id after deploy |
 | `SOLANA_PAY_RECIPIENT` | backend | Devnet wallet that receives Solana Pay USDC donations. Empty = the `SOLANA_KEYPAIR` signer; neither = Solana Pay off |
+| `SOLANA_AUTHORITY_PUBKEY` | backend | Impact page: authority whose round accounts are read. Empty = the `SOLANA_KEYPAIR` signer |
 | `DATABASE_URL` | backend | Defaults to SQLite in `threshold/backend` |
 | `SNOWFLAKE_*` | backend, scripts | Optional Snowflake warehouse |
 | `VITE_API_URL` | frontend | Backend URL, baked in at build time |

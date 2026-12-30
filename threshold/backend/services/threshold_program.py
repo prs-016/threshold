@@ -231,6 +231,7 @@ class FundingRoundState:
     pre_score: Optional[int]
     post_score: Optional[int]
     progress_reports: int
+    bump: int = 0
 
     @property
     def released_count(self) -> int:
@@ -283,7 +284,7 @@ def decode_funding_round(data: bytes) -> FundingRoundState:
     if bytes(data[:8]) != FUNDING_ROUND_ACCOUNT_DISCRIMINATOR:
         raise ValueError("not a FundingRound account")
     r = _Reader(bytes(data[8:]))
-    r.u8()  # bump
+    bump = r.u8()
     round_id = r.u64()
     region_id = r.string()
     authority = r.pubkey()
@@ -314,4 +315,24 @@ def decode_funding_round(data: bytes) -> FundingRoundState:
         pre_score=pre,
         post_score=post,
         progress_reports=reports,
+        bump=bump,
     )
+
+
+def tranche_amounts(raised: int, percentages: Sequence[int]) -> list[int]:
+    """Per-tranche amounts exactly as logic.rs tranche_amount computes them:
+    floor(raised * p / 100) for the first two, the remainder for the last."""
+    shares = [int(raised) * int(p) // 100 for p in percentages]
+    if shares:
+        shares[-1] = int(raised) - sum(shares[:-1])
+    return shares
+
+
+def is_valid_report_hash(value: str) -> bool:
+    """The program's validate_report_hash rule: 1-64 ASCII letters or digits."""
+    return bool(value) and len(value) <= MAX_REPORT_HASH_LEN and value.isascii() and value.isalnum()
+
+
+def report_hash_for_url(url: str) -> str:
+    """64-char sha256 hex of a report URL string (the URL itself, not the page it points to)."""
+    return hashlib.sha256(url.strip().encode("utf-8")).hexdigest()

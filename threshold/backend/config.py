@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     # Empty: the SOLANA_KEYPAIR signer's pubkey; neither set: Solana Pay is off.
     solana_pay_recipient: str = ""
 
+    # Public impact page: the authority pubkey whose round PDAs are read from
+    # chain. Empty: the SOLANA_KEYPAIR signer's pubkey (when it is set).
+    solana_authority_pubkey: str = ""
+
     # Anonymous POST /funding/rounds/{id}/contribute: max requests per client IP
     # per minute (0 disables). TRUST_PROXY=1 reads the client IP from the first
     # X-Forwarded-For hop (only behind a proxy that sets it).

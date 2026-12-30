@@ -11,6 +11,7 @@ from config import settings, snapshot_path
 from database import SessionLocal, check_db_connection, compute_data_mode, engine, get_last_data_refresh, init_db
 from models.region import HealthResponse
 from routers import admin, charities, counterfactual, fund, funding, news, regions, risk_assessment, tour, triage, tsunamis
+from routers import impact
 from services.ml_service import model_registry
 from services.solana_service import solana_service
 
@@ -148,3 +149,5 @@ app.include_router(tour.router, prefix=f"{settings.api_v1_str}/tour", tags=["tou
 from routers import solana_pay as solana_pay_router  # noqa: E402  (Solana Pay donations)
 
 app.include_router(solana_pay_router.router, prefix=f"{settings.api_v1_str}/funding", tags=["funding"])
+
+app.include_router(impact.router, prefix=f"{settings.api_v1_str}/impact", tags=["impact"])

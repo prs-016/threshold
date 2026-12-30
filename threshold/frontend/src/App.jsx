@@ -14,6 +14,8 @@ const FundingGapPage = lazy(() => import("./pages/FundingGapPage"));
 const FundPage = lazy(() => import("./pages/FundPage"));
 const LedgerPage = lazy(() => import("./pages/LedgerPage"));
 const DataSourcesPage = lazy(() => import("./pages/DataSourcesPage"));
+const ImpactPage = lazy(() => import("./pages/ImpactPage"));
+const ImpactRoundPage = lazy(() => import("./pages/ImpactRoundPage"));
 
 function PageFallback() {
   return (
@@ -40,6 +42,8 @@ export function AppRoutes() {
             <Route path="/fund" element={<FundPage />} />
             <Route path="/ledger" element={<LedgerPage />} />
             <Route path="/sources" element={<DataSourcesPage />} />
+            <Route path="/impact" element={<ImpactPage />} />
+            <Route path="/impact/:roundId" element={<ImpactRoundPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
