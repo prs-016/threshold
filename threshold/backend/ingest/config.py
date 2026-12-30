@@ -19,18 +19,16 @@ from config import settings
 # station; they use the Open-Meteo SST fallback only.
 CRW_VS_BASE_URL = "https://coralreefwatch.noaa.gov/product/vs/data/"
 
+# Station file names as linked from CRW's station page
+# (https://coralreefwatch.noaa.gov/product/vs/data.php), checked Dec 30 2026.
 CRW_STATIONS: dict[str, list[str]] = {
-    "great_barrier_reef": [  # GUESS
-        "northern_great_barrier_reef",
-        "central_great_barrier_reef",
-        "southern_great_barrier_reef",
-    ],
-    "coral_triangle": ["sulawesi", "west_papua"],              # GUESS
-    "mekong_delta": ["southern_vietnam"],                      # GUESS
-    "arabian_sea": ["lakshadweep", "maldives"],                # GUESS
-    "bengal_bay": ["andaman", "great_nicobar"],                # checked on CRW data page Dec 2026
+    "great_barrier_reef": ["gbr_northern", "gbr_central", "gbr_southern"],
+    "coral_triangle": ["north_sulawesi", "south_sulawesi", "west_papua"],
+    "mekong_delta": ["southern_vietnam"],
+    "arabian_sea": ["lakshadweep", "maldives"],
+    "bengal_bay": ["andaman", "great_nicobar"],
     "california_current": [],
-    "gulf_of_mexico": ["flower_garden"],                       # checked on CRW data page Dec 2026
+    "gulf_of_mexico": ["flower_garden"],
     "baltic_sea": [],
 }
 
