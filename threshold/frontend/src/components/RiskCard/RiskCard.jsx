@@ -63,8 +63,8 @@ export default function RiskCard({ quick, enrich, loadingQuick, loadingEnrich, o
           <div className="text-xs text-grey-mid uppercase tracking-widest mb-1">{country}</div>
           <h2 className="text-white font-bold text-lg leading-tight">{region_name}</h2>
         </div>
-        <button onClick={onClose} className="text-grey-mid hover:text-white transition-colors ml-2 mt-1">
-          <X size={16} />
+        <button type="button" onClick={onClose} aria-label="Close risk card" className="text-grey-mid hover:text-white transition-colors ml-2 mt-1">
+          <X size={16} aria-hidden="true" />
         </button>
       </div>
 
@@ -147,7 +147,7 @@ export default function RiskCard({ quick, enrich, loadingQuick, loadingEnrich, o
         </div>
       )}
       {!loadingEnrich && !enrich?.headlines?.length && country !== "N/A" && (
-        <p className="text-[10px] text-grey-dark italic mb-3">No recent news on disaster</p>
+        <p className="text-[10px] text-grey-mid italic mb-3">No recent news on disaster</p>
       )}
 
       {/* Charities */}

@@ -160,7 +160,7 @@ export default function StressSignalDashboard({ signals = [], regionName = "Regi
                   ? "bg-white text-navy"
                   : available.has(item.key)
                   ? "border border-grey-dark text-grey-mid hover:text-white"
-                  : "border border-grey-dark/50 text-grey-dark line-through hover:text-grey-mid"
+                  : "border border-grey-dark/50 text-grey-mid/70 line-through hover:text-grey-mid"
               }`}
             >
               {item.label}

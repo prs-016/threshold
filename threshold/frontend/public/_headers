@@ -63,3 +63,14 @@
 /admin
   Content-Security-Policy: frame-ancestors 'self'
   X-Robots-Tag: noindex
+  Content-Security-Policy: frame-ancestors 'self'
+
+# Service worker files (PWA): always revalidate so a new build is picked up.
+/sw.js
+  Cache-Control: no-cache
+
+/sw-manifest.json
+  Cache-Control: no-cache
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json

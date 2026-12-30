@@ -301,10 +301,12 @@ export default function TourNarrator() {
                   ▶ Start
                 </button>
                 <button
+                  type="button"
                   onClick={endTour}
-                  className="shrink-0 text-grey-dark hover:text-grey-mid transition-colors text-lg leading-none"
+                  aria-label="Close the tour"
+                  className="shrink-0 text-grey-mid hover:text-white transition-colors text-lg leading-none"
                 >
-                  ×
+                  <span aria-hidden="true">×</span>
                 </button>
               </div>
             ) : (
@@ -314,10 +316,10 @@ export default function TourNarrator() {
                 <div className="flex items-center gap-2">
                   <span className="text-base leading-none">{step.emoji}</span>
                   <div className="flex-1 min-w-0">
-                    <div className="font-mono text-[9px] text-grey-dark uppercase tracking-[0.2em]">{step.subtitle}</div>
+                    <div className="font-mono text-[9px] text-grey-mid uppercase tracking-[0.2em]">{step.subtitle}</div>
                     <div className="text-xs font-bold text-white truncate">{step.title}</div>
                   </div>
-                  <button onClick={endTour} className="shrink-0 text-grey-dark hover:text-grey-mid text-lg leading-none transition-colors">×</button>
+                  <button type="button" onClick={endTour} aria-label="Close the tour" className="shrink-0 text-grey-mid hover:text-white text-lg leading-none transition-colors"><span aria-hidden="true">×</span></button>
                 </div>
 
                 {/* Description — single line truncated, tap to expand not needed */}
@@ -330,19 +332,22 @@ export default function TourNarrator() {
                   {STEPS.map((_, i) => (
                     <button
                       key={i}
+                      type="button"
                       onClick={() => goTo(i)}
+                      aria-label={`Go to step ${i + 1} of ${STEPS.length}`}
+                      aria-current={i === stepIdx ? "step" : undefined}
                       className={`h-1 rounded-full transition-all duration-300 ${
                         i === stepIdx ? "w-4 bg-teal-light" : i < stepIdx ? "w-1 bg-teal-light/40" : "w-1 bg-white/15"
                       }`}
                     />
                   ))}
-                  <span className="ml-auto font-mono text-[9px] text-grey-dark">{stepIdx + 1}/{STEPS.length}</span>
+                  <span className="ml-auto font-mono text-[9px] text-grey-mid">{stepIdx + 1}/{STEPS.length}</span>
                 </div>
 
                 {/* Audio row */}
                 <div className="flex items-center gap-2 h-5">
                   {audioState === "loading" && (
-                    <span className="font-mono text-[9px] text-grey-dark animate-pulse flex-1">Generating voice…</span>
+                    <span className="font-mono text-[9px] text-grey-mid animate-pulse flex-1">Generating voice…</span>
                   )}
                   {audioState === "error" && (
                     <span className="font-mono text-[9px] text-red-400 truncate flex-1">{errorMsg}</span>
@@ -368,24 +373,26 @@ export default function TourNarrator() {
                       <div className="flex-1 h-0.5 rounded-full bg-white/10 overflow-hidden">
                         <div className="h-full rounded-full bg-teal-light transition-all" style={{ width: `${progress * 100}%` }} />
                       </div>
-                      <button onClick={togglePause} className="text-[10px] text-grey-mid hover:text-white transition-colors shrink-0">
-                        {isPlaying ? "⏸" : "▶"}
+                      <button type="button" onClick={togglePause} aria-label={isPlaying ? "Pause narration" : "Play narration"} className="text-[10px] text-grey-mid hover:text-white transition-colors shrink-0">
+                        <span aria-hidden="true">{isPlaying ? "⏸" : "▶"}</span>
                       </button>
                     </>
                   )}
                   {audioState === "idle" && (
-                    <span className="font-mono text-[9px] text-grey-dark flex-1">Audio complete</span>
+                    <span className="font-mono text-[9px] text-grey-mid flex-1">Audio complete</span>
                   )}
                 </div>
 
                 {/* Nav buttons */}
                 <div className="flex items-center gap-1.5 pt-0.5">
                   <button
+                    type="button"
                     onClick={handlePrev}
                     disabled={stepIdx === 0}
+                    aria-label="Previous step"
                     className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[10px] text-grey-mid hover:text-white hover:border-white/25 transition-all disabled:opacity-25 disabled:cursor-not-allowed"
                   >
-                    ←
+                    <span aria-hidden="true">←</span>
                   </button>
                   <button
                     onClick={handleNext}
@@ -395,7 +402,7 @@ export default function TourNarrator() {
                   </button>
                   <button
                     onClick={endTour}
-                    className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[10px] text-grey-dark hover:text-grey-mid transition-colors"
+                    className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[10px] text-grey-mid hover:text-white transition-colors"
                   >
                     Skip
                   </button>

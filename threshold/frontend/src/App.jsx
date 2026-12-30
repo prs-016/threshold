@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import DemoBanner from "./components/shared/DemoBanner";
 import Navbar from "./components/shared/Navbar";
-import TourNarrator from "./components/Tour/TourNarrator";
+import { MAIN_CONTENT_ID, OfflineBanner, SkipLink } from "./components/Pwa";
 
 // Route-level code splitting: globe.gl/three.js only load with the Home page.
 const Home = lazy(() => import("./pages/Home"));
@@ -20,6 +20,9 @@ const ImpactRoundPage = lazy(() => import("./pages/ImpactRoundPage"));
 const ComparePage = lazy(() => import("./pages/ComparePage"));
 const VotePage = lazy(() => import("./pages/VotePage"));
 const BacktestPage = lazy(() => import("./pages/BacktestPage"));
+// Off the entry chunk: the tour widget (17 kB of source) and the service worker update toast.
+const TourNarrator = lazy(() => import("./components/Tour/TourNarrator"));
+const UpdateToast = lazy(() => import("./components/Pwa/UpdateToast"));
 // Embeddable NGO widget: its own small chunk, rendered without the app chrome.
 const EmbedPage = lazy(() => import("./pages/EmbedPage"));
 // Shareable donation receipt (no nav link; reached from the donate modal or a shared URL).
@@ -39,9 +42,11 @@ function PageFallback() {
 export function AppRoutes() {
   return (
     <div className="flex min-h-screen flex-col bg-navy text-white">
+      <SkipLink />
       <Navbar />
-      <main className="flex flex-1 flex-col pt-16">
+      <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex flex-1 flex-col pt-16">
         <DemoBanner />
+        <OfflineBanner />
         <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -64,7 +69,10 @@ export function AppRoutes() {
           </Routes>
         </Suspense>
       </main>
-      <TourNarrator />
+      <Suspense fallback={null}>
+        <TourNarrator />
+        <UpdateToast />
+      </Suspense>
     </div>
   );
 }

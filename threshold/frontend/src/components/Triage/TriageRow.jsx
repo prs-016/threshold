@@ -11,7 +11,7 @@ export default function TriageRow({ region }) {
 
   const getThreatColor = (t) => {
     switch (t) {
-      case 'thermal': return 'bg-red-alert/20 text-red-alert border-red-alert/50';
+      case 'thermal': return 'bg-red-alert/20 text-red-300 border-red-alert/50';
       case 'hypoxia': return 'bg-orange/20 text-orange border-orange/50';
       case 'acidification': return 'bg-yellow/20 text-yellow border-yellow/50';
       case 'nutrient': return 'bg-teal/20 text-teal-light border-teal/50';
@@ -39,7 +39,7 @@ export default function TriageRow({ region }) {
       </td>
       <td className="p-4">
         {hasDays ? (
-          <div className={`text-xl font-mono font-bold ${Number(region.days_to_threshold) < 90 ? 'text-red-alert' : 'text-white'}`}>
+          <div className={`text-xl font-mono font-bold ${Number(region.days_to_threshold) < 90 ? 'text-red-400' : 'text-white'}`}>
             {region.days_to_threshold} <span className="text-sm font-sans tracking-tight text-grey-mid font-normal">DAYS</span>
           </div>
         ) : (
@@ -62,7 +62,7 @@ export default function TriageRow({ region }) {
         </div>
       </td>
       <td className="p-4 text-right">
-        <div className={`font-mono text-sm ${isNum(region.funding_gap) ? 'text-red-alert' : 'text-grey-mid'}`}>
+        <div className={`font-mono text-sm ${isNum(region.funding_gap) ? 'text-red-400' : 'text-grey-mid'}`}>
           {formatMoney(region.funding_gap)}
         </div>
       </td>

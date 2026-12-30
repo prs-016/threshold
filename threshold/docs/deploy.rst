@@ -42,3 +42,16 @@ with ``ADMIN_TOKEN``; the token stays in the tab's ``sessionStorage`` and goes
 to the API only as the ``X-Admin-Token`` header. If the frontend and backend
 are on different origins, ``CORS_ORIGINS`` must list the frontend so the
 browser may send that header.
+
+Service worker (PWA)
+--------------------
+
+``npm run build`` also writes ``dist/sw.js`` and ``dist/sw-manifest.json``.
+Both must be served from the site root with ``Cache-Control: no-cache`` so a
+new build is picked up at once; ``vercel.json``, ``public/_headers`` and
+``nginx.conf.template`` already do this, and serve ``manifest.webmanifest`` as
+``application/manifest+json``. The worker only registers on https (or
+localhost). If ``VITE_API_URL`` points at another origin, the worker also keeps
+offline copies of that origin's public ``GET /api/v1/*`` responses, and the
+build adds a ``preconnect`` hint for it. To clear a device's saved data, use
+the browser's site settings (or DevTools > Application > Clear storage).

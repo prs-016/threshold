@@ -35,7 +35,7 @@ export default function FundingGapPage() {
             </div>
             <div className="bg-navy border border-red-alert/50 px-4 py-2 rounded shadow-[0_0_10px_rgba(192,57,43,0.2)]">
               <div className="text-xs text-grey-mid uppercase tracking-widest">Max Gap</div>
-              <div className="text-xl font-bold text-red-alert">{formatMoney(maxGap)}</div>
+              <div className="text-xl font-bold text-red-400">{formatMoney(maxGap)}</div>
             </div>
           </div>
         </div>

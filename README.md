@@ -257,6 +257,41 @@ the disk isn't persistent, so the SQLite demo data is re-seeded on each start.
 
 More detail: [threshold/docs/deploy.rst](threshold/docs/deploy.rst).
 
+## Installable app (PWA)
+
+The frontend is an installable web app with a hand-written service worker (no
+extra packages). Chrome, Edge and Android offer **Install**; on iPhone use
+**Share > Add to Home Screen**.
+
+- **What works offline.** Pages you opened while online load from saved data.
+  Public `GET /api/v1/*` JSON is fetched network first, and a copy is saved on
+  the device. When the network or the API is down, the saved copy is shown and
+  a banner says `Offline: showing data from <time>` (or `Live data
+  unavailable: ...` when only the API is down). Nothing is made up: data you
+  never loaded shows the usual error or "No data".
+- **What is never saved.** POSTs and other writes, `/admin`, `/alerts`,
+  `/solana-pay`, Stripe/payment routes, any URL with a token, key or signature
+  in it, and any request with an `Authorization` or `X-Admin-Token` header.
+  The rules are in `threshold/frontend/src/sw/routing.js`.
+- **Updates.** Each build gets a new worker version (a hash of the output),
+  so old caches are dropped. A new version waits until you press **Reload** on
+  the "Update available" notice.
+- **When it registers.** Production builds only, on https or localhost, never
+  inside the `/embed/` widget.
+- **Build output.** `npm run build` writes `dist/sw.js` and
+  `dist/sw-manifest.json` (the precache list) via
+  `threshold/frontend/tools/pwaPlugin.js`. The 1.8 MB globe chunk is not
+  precached; it is saved the first time the War Room loads. Icons are drawn by
+  `node tools/generate-icons.mjs` (Node built-ins only) into `public/icons/`.
+- **Testing locally.** `npm run build && npx vite preview`, then open
+  `http://localhost:4173`. In DevTools > Application you can see the worker,
+  the caches and the manifest, and tick **Offline** to try it.
+
+The same pass added a skip-to-content link, visible focus outlines, labels on
+icon-only buttons, a mobile menu, a keyboard list of the globe's regions
+(Tab on the War Room page), reduced motion support and contrast fixes for text
+below WCAG AA on the dark theme.
+
 ## Tests
 
 ```bash

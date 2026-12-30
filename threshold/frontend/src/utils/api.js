@@ -1,4 +1,5 @@
 import { API_URL } from "../config";
+import { reportApiResponse } from "../pwa/offlineState";
 
 export class ApiError extends Error {
   constructor(message, { status, path, detail } = {}) {
@@ -25,6 +26,8 @@ export async function request(path, options = {}) {
       ...(headers || {}),
     },
   });
+  // Offline banner: the service worker flags responses served from its saved copy.
+  reportApiResponse(`${API_URL}${path}`, response);
 
   if (!response.ok) {
     let detail;

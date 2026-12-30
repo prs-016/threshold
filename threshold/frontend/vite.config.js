@@ -1,9 +1,12 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+import thresholdPwa from "./tools/pwaPlugin.js";
+
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  // thresholdPwa: dist/sw.js + dist/sw-manifest.json (see README "Installable app (PWA)").
+  plugins: [react(), thresholdPwa()],
   server: {
     port: 3000,
     host: true,

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { DataSourcesHud } from "../components/DataSources";
 import RiskCard from "../components/RiskCard/RiskCard";
 import WarRoomGlobe from "../components/Globe/WarRoomGlobe";
+import GlobeRegionList from "../components/Globe/GlobeRegionList";
 import { useRegions } from "../hooks";
 import { useRiskAssessment } from "../hooks/useRiskAssessment";
 import { api } from "../utils/api";
@@ -58,6 +59,11 @@ export default function Home() {
         />
       </div>
 
+      {/* Keyboard / screen reader list of the globe's regions (shown on focus) */}
+      <div className="pointer-events-auto relative z-30">
+        <GlobeRegionList regions={regions} />
+      </div>
+
       {/* ── HUD overlay ── pointer-events-none by default, re-enabled on interactive children */}
       <div className="pointer-events-none absolute inset-0 z-20 flex flex-col">
 
@@ -77,8 +83,8 @@ export default function Home() {
           {critical && (
             <div className="rounded-xl border border-red-alert/40 bg-black/50 px-4 py-3 text-right shadow-[0_0_20px_rgba(192,57,43,0.25)] backdrop-blur-md">
               <div className="mb-1 flex items-center justify-end gap-2">
-                <Activity className="h-3.5 w-3.5 animate-pulse text-red-alert" />
-                <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-red-alert">
+                <Activity className="h-3.5 w-3.5 animate-pulse text-red-alert" aria-hidden="true" />
+                <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-red-400">
                   Critical Anomaly
                 </span>
               </div>
@@ -99,7 +105,7 @@ export default function Home() {
           {/* Bottom-left: live data sources */}
           <div className="rounded-xl border border-grey-dark/60 bg-black/40 px-4 py-3 backdrop-blur-md min-w-[220px]">
             <div className="flex items-center gap-1.5 mb-2">
-              <Database className="w-3 h-3 text-teal-light" />
+              <Database className="w-3 h-3 text-teal-light" aria-hidden="true" />
               <span className="text-[10px] uppercase tracking-[0.25em] text-teal-light font-mono">Data Sources</span>
             </div>
             {dataSources ? (

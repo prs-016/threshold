@@ -24,7 +24,7 @@ export default function FundPage() {
             ].map((step) => (
               <div key={step.s} className="bg-grey-dark/30 border border-grey-dark p-4 rounded-lg flex flex-col relative overflow-hidden">
                 <div className="absolute top-2 right-2 text-6xl font-black text-navy/50 pointer-events-none">{step.s}</div>
-                <div className="text-teal font-mono mb-2 z-10">STEP 0{step.s}</div>
+                <div className="text-teal-light font-mono mb-2 z-10">STEP 0{step.s}</div>
                 <div className="text-sm z-10 text-white">{step.text}</div>
               </div>
             ))}

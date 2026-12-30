@@ -58,7 +58,7 @@ export default function TriageQueue() {
     [queue, threat]
   );
 
-  if (loading) return <div className="animate-pulse text-teal">Loading intelligence feed...</div>;
+  if (loading) return <div className="animate-pulse text-teal-light" role="status">Loading intelligence feed...</div>;
 
   return (
     <div className="overflow-hidden rounded-xl border border-grey-dark bg-navy shadow-2xl">
@@ -71,7 +71,7 @@ export default function TriageQueue() {
             id="threat-filter"
             value={threat}
             onChange={(e) => setThreat(e.target.value)}
-            className="rounded border border-grey-dark bg-navy px-2 py-1 text-white outline-none"
+            className="rounded border border-grey-dark bg-navy px-2 py-1 text-white"
           >
             <option value="all">All Threats</option>
             {threatOptions.map((t) => (

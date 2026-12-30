@@ -128,7 +128,7 @@ function EmailField({ email, setEmail }) {
         id="donor-email"
         type="email"
         placeholder="you@example.com"
-        className="w-full rounded-2xl border border-grey-dark/50 bg-black/40 px-4 py-3 text-sm text-white placeholder-grey-mid/50 transition-all focus:border-teal-light/50 focus:outline-none"
+        className="w-full rounded-2xl border border-grey-dark/50 bg-black/40 px-4 py-3 text-sm text-white placeholder-grey-mid/70 transition-all focus:border-teal-light/50 focus:outline-none"
         value={email}
         onChange={(e) => setEmail(e.target.value)}
       />

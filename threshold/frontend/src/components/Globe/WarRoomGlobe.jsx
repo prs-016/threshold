@@ -54,6 +54,50 @@ export function regionArcs(rings) {
   }));
 }
 
+/**
+ * Run `start` once `el` is on screen and the tab is visible, so the 1.8 MB
+ * globe.gl chunk is only fetched when someone can see the globe. Without
+ * IntersectionObserver (old browsers, jsdom) it starts at once.
+ * Returns a cancel function.
+ */
+export function whenVisible(el, start, { IO = globalThis.IntersectionObserver, doc = globalThis.document } = {}) {
+  let done = false;
+  let io = null;
+  const fire = () => {
+    if (done) return;
+    if (doc && doc.visibilityState === "hidden") return; // background tab: wait for visibilitychange
+    done = true;
+    io?.disconnect();
+    doc?.removeEventListener?.("visibilitychange", onVisibility);
+    start();
+  };
+  let inView = typeof IO !== "function";
+  const onVisibility = () => { if (inView) fire(); };
+  doc?.addEventListener?.("visibilitychange", onVisibility);
+  if (typeof IO === "function") {
+    io = new IO((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { inView = true; fire(); }
+    }, { rootMargin: "200px" });
+    io.observe(el);
+  } else {
+    fire();
+  }
+  return () => {
+    done = true;
+    io?.disconnect();
+    doc?.removeEventListener?.("visibilitychange", onVisibility);
+  };
+}
+
+/** Users who ask for less motion get a still globe (they can still drag it). */
+export function prefersReducedMotion(win = globalThis.window) {
+  try {
+    return Boolean(win?.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  } catch {
+    return false;
+  }
+}
+
 export default function WarRoomGlobe({ regions, onAssess }) {
   const globeRef     = useRef(null);
   const containerRef = useRef(null);
@@ -189,7 +233,7 @@ export default function WarRoomGlobe({ regions, onAssess }) {
     let cancelled = false;
     let resizeObserver = null;
 
-    import("globe.gl").then(pkg => {
+    const stopWaiting = whenVisible(container, () => import("globe.gl").then(pkg => {
       if (cancelled || !containerRef.current) return;
       const Globe = pkg.default || pkg;
 
@@ -244,7 +288,7 @@ export default function WarRoomGlobe({ regions, onAssess }) {
         });
 
       globe.pointOfView({ lat: 20, lng: 10, altitude: 2.1 });
-      globe.controls().autoRotate      = true;
+      globe.controls().autoRotate      = !prefersReducedMotion();
       globe.controls().autoRotateSpeed = 0.9;
       globe.controls().enableDamping   = true;
 
@@ -268,10 +312,11 @@ export default function WarRoomGlobe({ regions, onAssess }) {
     }).catch(err => {
       console.error("Globe init error:", err);
       if (!cancelled) setGlobeError(err?.message || "WebGL is not available in this browser.");
-    });
+    }));
 
     return () => {
       cancelled = true;
+      stopWaiting();
       resizeObserver?.disconnect();
       const globe = globeRef.current;
       globeRef.current = null;
@@ -290,7 +335,8 @@ export default function WarRoomGlobe({ regions, onAssess }) {
 
   return (
     <div className="relative h-full w-full overflow-hidden">
-      <div ref={containerRef} className="h-full w-full" data-testid="globe-container" />
+      {/* Pointer-only canvas; keyboard and screen reader users get GlobeRegionList instead. */}
+      <div ref={containerRef} className="h-full w-full" data-testid="globe-container" aria-hidden="true" />
       {globeError && (
         <div
           role="alert"

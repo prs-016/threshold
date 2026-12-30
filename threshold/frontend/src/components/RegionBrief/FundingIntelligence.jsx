@@ -68,7 +68,7 @@ export default function FundingIntelligence({
           </div>
           <div className="rounded-[24px] border border-grey-dark/70 bg-black/20 p-4">
             <div className="text-xs uppercase tracking-[0.22em] text-grey-mid">Funding gap</div>
-            <div className="mt-2 font-mono text-3xl text-red-alert">{formatMoney(gap)}</div>
+            <div className="mt-2 font-mono text-3xl text-red-400">{formatMoney(gap)}</div>
           </div>
           <div className="rounded-[24px] border border-grey-dark/70 bg-black/20 p-4">
             <div className="text-xs uppercase tracking-[0.22em] text-grey-mid">Modeled prevention</div>
