@@ -25,11 +25,13 @@ for _var in (
     "GEMINI_API_KEY", "GOOGLE_MAPS_API_KEY", "ORTHOGONAL_API_KEY", "ELEVENLABS_API_KEY",
     "STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_WEBHOOK_SECRET",
     "SNOWFLAKE_ACCOUNT", "SNOWFLAKE_USER", "SNOWFLAKE_PASSWORD", "SNOWFLAKE_WAREHOUSE",
-    "SOLANA_KEYPAIR", "SOLANA_PROGRAM_ID", "ADMIN_TOKEN", "CORS_ORIGINS",
+    "SOLANA_KEYPAIR", "SOLANA_PROGRAM_ID", "ADMIN_TOKEN", "CORS_ORIGINS", "CHARITY_WALLETS",
 ):
     os.environ[_var] = ""
 os.environ["SOLANA_AUTO_AIRDROP"] = "0"
 os.environ["DEMO_MODE"] = "true"
+os.environ["CONTRIBUTE_RATE_LIMIT"] = "5"
+os.environ["TRUST_PROXY"] = "0"
 
 _REAL_CONNECT = socket.socket.connect
 
@@ -76,7 +78,13 @@ def no_network(monkeypatch):
     monkeypatch.setattr(gemini, "gemini_enabled", lambda: False)
     monkeypatch.setattr(eleven, "generate_audio", eleven_offline)
     monkeypatch.setattr(solana_service, "_rpc", rpc_offline)
+
+    # Each test starts with an empty contribution rate-limit window.
+    from rate_limit import contribute_limiter
+
+    contribute_limiter.reset()
     yield
+    contribute_limiter.reset()
 
 
 @pytest.fixture(scope="session")

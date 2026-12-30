@@ -55,6 +55,14 @@ services:
       - key: SOLANA_KEYPAIR
         sync: false
 
+      - key: SOLANA_PROGRAM_ID
+        sync: false
+      - key: CHARITY_WALLETS
+        sync: false
+      - key: TRUST_PROXY
+        value: "1"
+      - key: CONTRIBUTE_RATE_LIMIT
+        value: "5"
   # Alternative to Vercel: host the frontend as a free Render static site.
   # Uncomment, then set VITE_API_URL to the backend's onrender.com URL.
   # - type: web

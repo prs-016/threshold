@@ -8,6 +8,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   try {
     window.sessionStorage.clear();
+    window.localStorage.clear();
   } catch {
     // ignore
   }

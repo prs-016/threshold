@@ -34,10 +34,13 @@ Funding and fund flows
 - ``GET /api/v1/funding/rounds`` and ``GET /api/v1/funding/rounds/{round_id}``.
 - ``POST /api/v1/funding/rounds/{round_id}/contribute``: demo pledge, or a
   Stripe test-mode payment when Stripe keys are set. Recorded on Solana devnet.
+  Rate limited per client IP (``CONTRIBUTE_RATE_LIMIT``); 409 after the round deadline.
 - ``GET /api/v1/funding/impact``: outcomes of funded rounds.
 - ``POST /api/v1/fund/rounds``: create a funding round (**admin**).
 - ``POST /api/v1/fund/disburse/{round_id}/{tranche}``: release a tranche (**admin**).
 - ``GET /api/v1/fund/transactions``: ledger entries with explorer links.
+- ``GET /api/v1/fund/ledger``: recent on-chain records (``record_type`` program, memo or mock).
+- ``POST /api/v1/admin/chain/init-round/{round_id}``: open a round in the Anchor program (**admin**).
 - ``GET /api/v1/fund/transparency``: totals for the transparency view.
 
 Counterfactuals and charities

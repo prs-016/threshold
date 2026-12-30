@@ -1,7 +1,17 @@
 """Solana devnet transparency records.
 
-Each contribution or disbursement is written as an SPL Memo whose data is a
-compact JSON record (app tag, round id, amount, contribution id, tranche).
+Two on-chain paths, chosen per record (the response's record_type says which):
+
+- "program": when SOLANA_PROGRAM_ID is a valid pubkey and the signer is ready
+  (devnet/local only), contributions call the THRESHOLD Anchor program's
+  record_contribution and disbursements call disburse_tranche (with a
+  submit_progress_report first when the program needs one). The round must
+  have been opened on chain first (POST /api/v1/admin/chain/init-round/{id}).
+- "memo": otherwise, or when the round is not initialized on chain or its
+  on-chain state does not allow the step, the record is written as an SPL
+  Memo with a compact JSON body (app tag, round id, amount, contribution id,
+  tranche).
+- "mock": no signer / SDK, or the RPC failed. Stored locally only.
 
 Behaviour:
 - No network at import time. The RPC client is created lazily on first use.
@@ -37,11 +47,15 @@ try:  # optional dependency
     from solders.pubkey import Pubkey
     from solders.transaction import VersionedTransaction
 
+    from services import threshold_program as tp
+
     MEMO_PROGRAM_ID: Any = Pubkey.from_string("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr")
     SOLANA_SDK_AVAILABLE = True
 except ImportError:  # pragma: no cover - exercised only without the SDK
     AsyncClient = None  # type: ignore[assignment]
     Keypair = None  # type: ignore[assignment]
+    Pubkey = None  # type: ignore[assignment]
+    tp = None  # type: ignore[assignment]
     MEMO_PROGRAM_ID = None
     SOLANA_SDK_AVAILABLE = False
 
@@ -52,6 +66,22 @@ APP_TAG = "threshold"
 STATUS_ON_CHAIN = "submitted_on_chain"
 STATUS_MOCK = "mock_not_on_chain"
 STATUS_FAILED = "mock_rpc_failed"
+
+RECORD_PROGRAM = "program"
+RECORD_MEMO = "memo"
+RECORD_MOCK = "mock"
+
+
+class ProgramPathSkipped(Exception):
+    """The program path cannot be used for this record; fall back to a memo."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class ChainNotConfigured(Exception):
+    """SOLANA_PROGRAM_ID / signer are not set up for program writes."""
 
 
 def parse_keypair(raw: str) -> Optional["Keypair"]:
@@ -106,11 +136,26 @@ def rpc_is_devnet_or_local(url: Optional[str]) -> bool:
     return "devnet" in u or "localhost" in u or "127.0.0.1" in u
 
 
+def _explorer_cluster() -> str:
+    url = (settings.solana_rpc_url or "devnet").lower()
+    if "devnet" in url:
+        return "devnet"
+    if "localhost" in url or "127.0.0.1" in url:
+        return "custom"
+    return "mainnet-beta"
+
+
 def explorer_url(tx_hash: Optional[str], on_chain: bool) -> Optional[str]:
     if not tx_hash or not on_chain:
         return None
-    cluster = "devnet" if "devnet" in (settings.solana_rpc_url or "devnet") else "mainnet-beta"
-    return f"https://explorer.solana.com/tx/{tx_hash}?cluster={cluster}"
+    return f"https://explorer.solana.com/tx/{tx_hash}?cluster={_explorer_cluster()}"
+
+
+def record_type_for(status: Optional[str], stored: Optional[str] = None) -> str:
+    """record_type of a stored row (rows written before the column existed have none)."""
+    if stored in (RECORD_PROGRAM, RECORD_MEMO, RECORD_MOCK):
+        return stored
+    return RECORD_MEMO if status == STATUS_ON_CHAIN else RECORD_MOCK
 
 
 class SolanaService:
@@ -146,6 +191,26 @@ class SolanaService:
     @property
     def pubkey(self) -> Optional[str]:
         return str(self.keypair.pubkey()) if self.keypair is not None else None
+
+    @property
+    def program_id(self) -> Optional["Pubkey"]:
+        """The THRESHOLD program id, only when SOLANA_PROGRAM_ID is a valid pubkey."""
+        if not SOLANA_SDK_AVAILABLE:
+            return None
+        return tp.parse_pubkey(settings.solana_program_id)
+
+    @property
+    def program_enabled(self) -> bool:
+        return self.program_id is not None and self.is_ready
+
+    @property
+    def ledger_mode(self) -> str:
+        """Where new records go: "program", "memo" or "mock"."""
+        if self.program_enabled:
+            return RECORD_PROGRAM
+        if self.is_ready:
+            return RECORD_MEMO
+        return RECORD_MOCK
 
     def _new_client(self):
         """A fresh client per call: the RPC client is bound to the event loop that uses it."""
@@ -187,18 +252,14 @@ class SolanaService:
         logger.warning("Airdrops exhausted. Fund manually: solana airdrop 1 %s --url devnet", self.pubkey)
 
     # ----------------------------------------------------------------- writes
-    def _send_memo(self, memo: str) -> str:
-        ix = Instruction(
-            program_id=MEMO_PROGRAM_ID,
-            accounts=[AccountMeta(pubkey=self.keypair.pubkey(), is_signer=True, is_writable=True)],
-            data=memo.encode("utf-8"),
-        )
+    def _send_instructions(self, instructions: list) -> str:
+        """Sign with the service keypair and send; returns the signature."""
 
         async def send(client):
             blockhash = (await client.get_latest_blockhash()).value.blockhash
             msg = MessageV0.try_compile(
                 payer=self.keypair.pubkey(),
-                instructions=[ix],
+                instructions=instructions,
                 address_lookup_table_accounts=[],
                 recent_blockhash=blockhash,
             )
@@ -206,6 +267,147 @@ class SolanaService:
             return (await client.send_transaction(tx)).value
 
         return str(self._rpc(send))
+
+    def _send_memo(self, memo: str) -> str:
+        ix = Instruction(
+            program_id=MEMO_PROGRAM_ID,
+            accounts=[AccountMeta(pubkey=self.keypair.pubkey(), is_signer=True, is_writable=True)],
+            data=memo.encode("utf-8"),
+        )
+        return self._send_instructions([ix])
+
+    def _fetch_account_data(self, address: "Pubkey") -> Optional[bytes]:
+        async def fetch(client):
+            return (await client.get_account_info(address)).value
+
+        info = self._rpc(fetch)
+        return bytes(info.data) if info is not None else None
+
+    # ---------------------------------------------------------------- program
+    def round_address(self, round_id: str) -> "Pubkey":
+        return tp.round_pda(self.program_id, self.keypair.pubkey(), tp.to_u64_id(round_id))
+
+    def fetch_round_state(self, round_id: str):
+        """Decoded on-chain FundingRound for a DB round id, or None if not initialized."""
+        data = self._fetch_account_data(self.round_address(round_id))
+        if not data:
+            return None
+        return tp.decode_funding_round(data)
+
+    def _record_via_program(self, *, kind: str, round_id: str, amount_usdc: float, tranche: int, contribution_id: Optional[str]) -> str:
+        program_id = self.program_id
+        authority = self.keypair.pubkey()
+        round_address = self.round_address(round_id)
+        state = self.fetch_round_state(round_id)
+        if state is None:
+            raise ProgramPathSkipped("round_not_initialized_on_chain")
+        now = int(datetime.now(timezone.utc).timestamp())
+
+        if kind == "contribution":
+            if state.status != "open":
+                raise ProgramPathSkipped(f"round_{state.status}_on_chain")
+            if now >= state.deadline:
+                raise ProgramPathSkipped("round_expired_on_chain")
+            cid = contribution_id or f"ctb_{uuid.uuid4().hex[:16]}"
+            amount = tp.usd_to_cents(amount_usdc)
+            if amount <= 0:
+                raise ProgramPathSkipped("amount_rounds_to_zero")
+            ix, _ = tp.record_contribution_ix(
+                program_id,
+                authority,
+                round_address,
+                contribution_id=tp.to_u64_id(cid),
+                amount=amount,
+                donor_hash=tp.donor_hash_for(cid),
+            )
+            return self._send_instructions([ix])
+
+        if kind == "disbursement":
+            index = int(tranche) - 1  # backend tranches are 1-based, the program's 0-based
+            if not 0 <= index < tp.TRANCHE_COUNT or state.next_tranche != index:
+                raise ProgramPathSkipped("tranche_out_of_sync_on_chain")
+            if index == 0 and state.status != "funded":
+                raise ProgramPathSkipped(f"round_{state.status}_on_chain_needs_funded")
+            if index > 0 and state.status != "deploying":
+                raise ProgramPathSkipped(f"round_{state.status}_on_chain_needs_deploying")
+            instructions = []
+            if index > 0 and state.progress_reports < index:
+                instructions.append(
+                    tp.submit_progress_report_ix(
+                        program_id, authority, round_address, tp.report_hash_for(round_id, index)
+                    )
+                )
+            instructions.append(tp.disburse_tranche_ix(program_id, authority, round_address, index))
+            return self._send_instructions(instructions)
+
+        raise ProgramPathSkipped(f"unsupported_kind_{kind}")
+
+    def initialize_round(
+        self,
+        *,
+        round_id: str,
+        region_id: str,
+        target_amount_usd: float,
+        deadline_unix: int,
+        charity_wallets: list,
+        tranche_percentages=None,
+    ) -> dict:
+        """Run initialize_round for a DB round. Idempotent: an existing round is reported, not re-sent."""
+        if not self.program_enabled:
+            raise ChainNotConfigured(
+                "On-chain rounds need SOLANA_PROGRAM_ID (a valid pubkey), a devnet/local SOLANA_RPC_URL "
+                "and a funded signer (SOLANA_KEYPAIR or SOLANA_AUTO_AIRDROP=1)."
+            )
+        percentages = list(tranche_percentages or tp.DEFAULT_TRANCHES)
+        address = self.round_address(round_id)
+        base = {
+            "round_id": round_id,
+            "program_round_id": str(tp.to_u64_id(round_id)),
+            "round_pda": str(address),
+            "program_id": str(self.program_id),
+            "authority": self.pubkey,
+        }
+        existing = self.fetch_round_state(round_id)
+        if existing is not None:
+            return {
+                **base,
+                "already_initialized": True,
+                "tx_hash": None,
+                "explorer_url": None,
+                "on_chain_status": existing.status,
+                "region_id": existing.region_id,
+                "target_amount_cents": existing.target_amount,
+                "raised_amount_cents": existing.raised_amount,
+                "deadline_unix": existing.deadline,
+                "charity_wallets": existing.charity_wallets,
+                "tranche_percentages": existing.tranche_percentages,
+            }
+        region = tp.program_region_id(region_id)
+        target = tp.usd_to_cents(target_amount_usd)
+        ix, _ = tp.initialize_round_ix(
+            self.program_id,
+            self.keypair.pubkey(),
+            round_id=tp.to_u64_id(round_id),
+            region_id=region,
+            target_amount=target,
+            deadline=int(deadline_unix),
+            charity_wallets=charity_wallets,
+            tranche_percentages=percentages,
+        )
+        tx_hash = self._send_instructions([ix])
+        return {
+            **base,
+            "already_initialized": False,
+            "tx_hash": tx_hash,
+            "explorer_url": explorer_url(tx_hash, True),
+            "on_chain_status": "open",
+            "region_id": region,
+            "target_amount_cents": target,
+            "raised_amount_cents": 0,
+            "deadline_unix": int(deadline_unix),
+            "charity_wallets": [str(w) for w in charity_wallets],
+            "tranche_percentages": percentages,
+        }
 
     def record(
         self,
@@ -228,12 +430,33 @@ class SolanaService:
         tx_hash = f"mock_{uuid.uuid4().hex}"
         status = STATUS_MOCK
         on_chain = False
+        record_type = RECORD_MOCK
+        fallback_reason: Optional[str] = None
 
-        if self.is_ready:
+        if self.program_enabled:
+            try:
+                tx_hash = self._record_via_program(
+                    kind=kind,
+                    round_id=round_id,
+                    amount_usdc=amount_usdc,
+                    tranche=tranche,
+                    contribution_id=contribution_id,
+                )
+                status, on_chain, record_type = STATUS_ON_CHAIN, True, RECORD_PROGRAM
+                logger.info("THRESHOLD program %s submitted: %s", kind, tx_hash)
+            except ProgramPathSkipped as exc:
+                fallback_reason = exc.reason
+                logger.info("Program path skipped for %s (%s); using a memo", round_id, exc.reason)
+            except Exception as exc:
+                fallback_reason = "program_tx_failed"
+                logger.warning("THRESHOLD program %s failed, falling back to a memo: %s", kind, exc)
+        elif settings.solana_program_id and self.program_id is None:
+            fallback_reason = "invalid_program_id"
+
+        if record_type != RECORD_PROGRAM and self.is_ready:
             try:
                 tx_hash = self._send_memo(memo)
-                status = STATUS_ON_CHAIN
-                on_chain = True
+                status, on_chain, record_type = STATUS_ON_CHAIN, True, RECORD_MEMO
                 logger.info("Solana memo submitted: %s", tx_hash)
             except Exception as exc:
                 logger.warning("Solana memo failed, storing a mock record instead: %s", exc)
@@ -244,10 +467,10 @@ class SolanaService:
                 """
                 INSERT INTO solana_transactions (
                     tx_hash, from_wallet, to_wallet, amount_usdc, memo,
-                    round_id, tranche, timestamp, status
+                    round_id, tranche, timestamp, status, record_type
                 ) VALUES (
                     :tx_hash, :from_wallet, :to_wallet, :amount_usdc, :memo,
-                    :round_id, :tranche, :timestamp, :status
+                    :round_id, :tranche, :timestamp, :status, :record_type
                 )
                 """
             ),
@@ -261,12 +484,15 @@ class SolanaService:
                 "tranche": tranche,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "status": status,
+                "record_type": record_type,
             },
         )
         return {
             "tx_hash": tx_hash,
             "status": status,
             "on_chain": on_chain,
+            "record_type": record_type,
+            "fallback_reason": fallback_reason,
             "memo": memo,
             "explorer_url": explorer_url(tx_hash, on_chain),
         }

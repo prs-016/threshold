@@ -70,6 +70,9 @@ export const api = {
     request(`/api/v1/counterfactual/estimate/${encodeURIComponent(regionId)}`),
   getTransactions: () => request("/api/v1/fund/transactions"),
   getTransparency: () => request("/api/v1/fund/transparency"),
+  getLedger: () => request("/api/v1/fund/ledger"),
+  // Same payload as GET /health, but under /api/v1 so a same-origin proxy routes it.
+  getHealth: () => request("/api/v1/health"),
   getDataSources: () => request("/api/v1/admin/data-sources"),
   riskQuick: (lat, lon) => post("/api/v1/risk-assessment/quick", { lat, lon }),
   riskEnrich: (lat, lon) => post("/api/v1/risk-assessment/enrich", { lat, lon }),

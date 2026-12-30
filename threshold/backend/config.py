@@ -56,6 +56,15 @@ class Settings(BaseSettings):
     # Signer for devnet memos: a JSON array of 64 ints or a base58 secret key.
     solana_keypair: str = ""
     solana_auto_airdrop: bool = False
+    # Comma-separated charity wallet pubkeys for on-chain rounds (max 8). Empty:
+    # the signer's own pubkey is used as a demo wallet.
+    charity_wallets: str = ""
+
+    # Anonymous POST /funding/rounds/{id}/contribute: max requests per client IP
+    # per minute (0 disables). TRUST_PROXY=1 reads the client IP from the first
+    # X-Forwarded-For hop (only behind a proxy that sets it).
+    contribute_rate_limit: int = 5
+    trust_proxy: bool = False
 
     orthogonal_api_key: str = ""
     google_maps_api_key: str = ""

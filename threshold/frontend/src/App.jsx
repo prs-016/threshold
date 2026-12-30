@@ -1,6 +1,7 @@
 import { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
+import DemoBanner from "./components/shared/DemoBanner";
 import Navbar from "./components/shared/Navbar";
 import TourNarrator from "./components/Tour/TourNarrator";
 
@@ -11,6 +12,7 @@ const RegionPage = lazy(() => import("./pages/RegionPage"));
 const CounterfactualPage = lazy(() => import("./pages/CounterfactualPage"));
 const FundingGapPage = lazy(() => import("./pages/FundingGapPage"));
 const FundPage = lazy(() => import("./pages/FundPage"));
+const LedgerPage = lazy(() => import("./pages/LedgerPage"));
 
 function PageFallback() {
   return (
@@ -26,6 +28,7 @@ export function AppRoutes() {
     <div className="flex min-h-screen flex-col bg-navy text-white">
       <Navbar />
       <main className="flex flex-1 flex-col pt-16">
+        <DemoBanner />
         <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -34,6 +37,7 @@ export function AppRoutes() {
             <Route path="/counterfactual" element={<CounterfactualPage />} />
             <Route path="/funding-gap" element={<FundingGapPage />} />
             <Route path="/fund" element={<FundPage />} />
+            <Route path="/ledger" element={<LedgerPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

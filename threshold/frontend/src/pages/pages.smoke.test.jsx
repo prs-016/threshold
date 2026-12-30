@@ -84,4 +84,10 @@ describe("page smoke tests (fetch mocked with backend-shaped data)", () => {
     renderAt("/does-not-exist");
     expect(await screen.findByText("Climate Crisis Intelligence")).toBeInTheDocument();
   });
+  it("Ledger page is routed and linked in the nav", async () => {
+    renderAt("/ledger");
+    expect(await screen.findByRole("heading", { name: "Transparency ledger" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Ledger/ })).toHaveAttribute("href", "/ledger");
+    expect(await screen.findAllByTestId("ledger-row")).toHaveLength(2); // falls back to /fund/transactions
+  });
 });

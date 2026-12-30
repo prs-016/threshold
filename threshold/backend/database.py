@@ -264,6 +264,8 @@ def init_db() -> None:
         _ensure_column(conn, "charity_registry", "accountability_score", "REAL")
         _ensure_column(conn, "charity_registry", "program_expense_ratio", "REAL")
         _ensure_column(conn, "charity_registry", "active_regions", "TEXT")
+        # "program" | "memo" | "mock"; NULL on rows written before this column existed.
+        _ensure_column(conn, "solana_transactions", "record_type", "TEXT")
 
 
 def _upsert_app_meta(conn: Any, key: str, value: str) -> None:

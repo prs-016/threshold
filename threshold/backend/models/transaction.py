@@ -28,12 +28,31 @@ class DisbursementResponse(BaseModel):
     blockchain_status: str
     on_chain: bool = False
     explorer_url: Optional[str] = None
+    record_type: str = "mock"
+    fallback_reason: Optional[str] = None
 
 
 class TransparencyLedger(BaseModel):
     total_volume_usd: float
     total_transactions: int
-    smart_contract_address: str
+    # The THRESHOLD Anchor program id, only when SOLANA_PROGRAM_ID is configured.
+    smart_contract_address: Optional[str] = None
+    # Where new records go: "program" (Anchor program), "memo" (SPL Memo) or "mock" (local only).
+    ledger_mode: str = "mock"
+    memo_program: Optional[str] = None
     network: str = "solana-devnet"
     signer: Optional[str] = None
     recent_transactions: list[FundTransaction]
+
+
+class LedgerRecord(BaseModel):
+    tx_hash: str
+    kind: str
+    record_type: str
+    on_chain: bool
+    explorer_url: Optional[str] = None
+    amount_usd: float
+    round_id: str
+    tranche: int
+    status: str
+    timestamp: DateStr

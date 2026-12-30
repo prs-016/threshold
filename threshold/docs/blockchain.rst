@@ -1,7 +1,17 @@
 Solana Integration
 ==================
 
-THRESHOLD uses Solana devnet in two ways.
+THRESHOLD records contributions and tranche releases on Solana devnet. With
+``SOLANA_PROGRAM_ID`` set, the backend calls the Anchor program below
+(``backend/services/threshold_program.py`` builds the instructions; round and
+contribution ids map to u64 by the first 8 bytes of their SHA-256, little-endian).
+Otherwise it falls back to the memo ledger. Each record reports ``record_type``:
+``program``, ``memo`` or ``mock``.
+
+- ``POST /api/v1/admin/chain/init-round/{round_id}`` (**admin**): opens a DB
+  round on chain (40/30/30 tranches, ``CHARITY_WALLETS`` or the signer as a demo
+  wallet).
+- ``GET /api/v1/fund/ledger``: recent records with Explorer links.
 
 Devnet memo ledger (backend)
 ----------------------------

@@ -70,6 +70,14 @@ export default function useRegionBrief(regionId) {
     dependencies: [regionId],
   });
 
+  // Live model score: ThresholdNet when the backend has torch + a checkpoint,
+  // otherwise the heuristic. Kept out of `loading` so a failure never blocks the brief.
+  const scoreState = useApiResource({
+    endpoint: regionId ? `/api/v1/regions/${encodeURIComponent(regionId)}/score` : null,
+    enabled: Boolean(regionId),
+    dependencies: [regionId],
+  });
+
   const roundsState = useApiResource({
     endpoint: regionId ? `/api/v1/funding/rounds` : null,
     enabled: Boolean(regionId),
@@ -94,6 +102,8 @@ export default function useRegionBrief(regionId) {
     rounds: roundsState.data ?? [],
     activeRound: (roundsState.data ?? []).find((r) => r.region_id === regionId && isRoundOpen(r)) ?? null,
     scoreBreakdown: region ? summarizeDrivers(region) : [],
+    modelScore: scoreState.error ? null : scoreState.data ?? null,
+    modelScoreLoading: scoreState.loading,
     regionLoading: regionState.loading,
     regionError: regionState.error,
     loading,

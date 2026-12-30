@@ -3,19 +3,26 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from config import settings
 from database import get_db
 from models.funding import FundingRoundCreateRequest
-from models.transaction import DisbursementResponse, FundTransaction, TransparencyLedger
+from models.transaction import DisbursementResponse, FundTransaction, LedgerRecord, TransparencyLedger
 from security import require_admin
-from services.solana_service import MEMO_PROGRAM_ADDRESS, solana_service
+from services.solana_service import (
+    MEMO_PROGRAM_ADDRESS,
+    STATUS_ON_CHAIN,
+    explorer_url,
+    record_type_for,
+    solana_service,
+)
 
-# Tranche schedule: 50% on release 1, then 25% + 25%.
-TRANCHE_SHARES = {1: 0.5, 2: 0.25, 3: 0.25}
+# Tranche schedule: 40% on release 1, then 30% + 30% (the same split the
+# Anchor program's rounds are initialized with).
+TRANCHE_SHARES = {1: 0.4, 2: 0.3, 3: 0.3}
 
 
 router = APIRouter()
@@ -140,7 +147,52 @@ def trigger_disbursement(round_id: str, tranche: int, db: Session = Depends(get_
         blockchain_status=solana_record["status"],
         on_chain=solana_record["on_chain"],
         explorer_url=solana_record["explorer_url"],
+        record_type=solana_record["record_type"],
+        fallback_reason=solana_record.get("fallback_reason"),
     )
+
+
+@router.get(
+    "/ledger",
+    response_model=list[LedgerRecord],
+    summary="Recent contribution and disbursement records with their on-chain proof",
+)
+def get_ledger(
+    limit: int = Query(default=50, ge=1, le=200),
+    round_id: str | None = Query(default=None, max_length=100),
+    db: Session = Depends(get_db),
+) -> list[LedgerRecord]:
+    where = "WHERE tranche >= 0" + (" AND round_id = :round_id" if round_id else "")
+    rows = db.execute(
+        text(
+            f"""
+            SELECT tx_hash, round_id, tranche, amount_usdc, timestamp, status, record_type
+            FROM solana_transactions
+            {where}
+            ORDER BY timestamp DESC
+            LIMIT :limit
+            """
+        ),
+        {"limit": limit, "round_id": round_id},
+    ).fetchall()
+    records = []
+    for row in rows:
+        on_chain = row.status == STATUS_ON_CHAIN
+        records.append(
+            LedgerRecord(
+                tx_hash=row.tx_hash,
+                kind="contribution" if int(row.tranche) == 0 else "disbursement",
+                record_type=record_type_for(row.status, row.record_type),
+                on_chain=on_chain,
+                explorer_url=explorer_url(row.tx_hash, on_chain),
+                amount_usd=float(row.amount_usdc),
+                round_id=row.round_id,
+                tranche=int(row.tranche),
+                status=row.status,
+                timestamp=row.timestamp,
+            )
+        )
+    return records
 
 
 @router.get(
@@ -172,7 +224,9 @@ def get_transparency_ledger(db: Session = Depends(get_db)) -> TransparencyLedger
     return TransparencyLedger(
         total_volume_usd=float(summary.total_volume_usd or 0),
         total_transactions=summary.total_transactions,
-        smart_contract_address=settings.solana_program_id or MEMO_PROGRAM_ADDRESS,
+        smart_contract_address=str(solana_service.program_id) if solana_service.program_id else None,
+        ledger_mode=solana_service.ledger_mode,
+        memo_program=MEMO_PROGRAM_ADDRESS if solana_service.ledger_mode == "memo" else None,
         network="solana-devnet" if "devnet" in settings.solana_rpc_url else settings.solana_rpc_url,
         signer=solana_service.pubkey if solana_service.is_ready else None,
         recent_transactions=[FundTransaction(**dict(row._mapping)) for row in recent_rows],

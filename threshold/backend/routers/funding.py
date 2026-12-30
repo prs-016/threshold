@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import date, datetime, time, timezone
+from typing import Any, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy import text
@@ -9,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from config import settings
 from database import get_db
+from rate_limit import limit_contributions
 from models.funding import (
     ContributionRequest,
     ContributionResponse,
@@ -109,9 +112,37 @@ def get_funding_round(round_id: str, db: Session = Depends(get_db)) -> FundingRo
     return FundingRoundDetail(**data)
 
 
+def round_deadline_utc(value: Any) -> Optional[datetime]:
+    """A round's deadline as an aware UTC datetime.
+
+    A date-only deadline ("2027-03-01") runs to the end of that day (UTC).
+    Returns None when the value cannot be parsed.
+    """
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, date):
+        parsed = datetime.combine(value, time.max)
+    else:
+        raw = str(value).strip()
+        if not raw:
+            return None
+        try:
+            if len(raw) == 10:
+                parsed = datetime.combine(date.fromisoformat(raw), time.max)
+            else:
+                parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def _round_or_404(db: Session, round_id: str):
     row = db.execute(
-        text("SELECT id, raised_amount, target_amount, status, title FROM funding_rounds WHERE id = :round_id"),
+        text("SELECT id, raised_amount, target_amount, status, title, deadline FROM funding_rounds WHERE id = :round_id"),
         {"round_id": round_id},
     ).fetchone()
     if row is None:
@@ -140,6 +171,11 @@ def _apply_contribution(db: Session, *, round_id: str, amount_usd: float, contri
     "/rounds/{round_id}/contribute",
     response_model=ContributionResponse,
     summary="Create a contribution (demo pledge, or a Stripe test-mode PaymentIntent when configured)",
+    responses={
+        409: {"description": "Round is not active or its deadline has passed"},
+        429: {"description": "Rate limited (CONTRIBUTE_RATE_LIMIT per minute per client IP); see Retry-After"},
+    },
+    dependencies=[Depends(limit_contributions)],
 )
 def post_contribute(
     round_id: str,
@@ -149,6 +185,9 @@ def post_contribute(
     funding_round = _round_or_404(db, round_id)
     if funding_round.status != "active":
         raise HTTPException(status_code=409, detail=f"Funding round is {funding_round.status}, not accepting contributions")
+    deadline = round_deadline_utc(funding_round.deadline)
+    if deadline is not None and datetime.now(timezone.utc) > deadline:
+        raise HTTPException(status_code=409, detail="Funding round deadline has passed, not accepting contributions")
     amount = round(float(payload.amount_usd), 2)
     if amount <= 0:
         raise HTTPException(status_code=422, detail="amount_usd must be greater than 0")
@@ -178,7 +217,13 @@ def post_contribute(
     else:
         # Real test-mode payment: funds and the on-chain memo wait for the
         # payment_intent.succeeded webhook.
-        solana_record = {"tx_hash": None, "status": "pending_payment", "on_chain": False, "explorer_url": None}
+        solana_record = {
+            "tx_hash": None,
+            "status": "pending_payment",
+            "on_chain": False,
+            "explorer_url": None,
+            "record_type": None,
+        }
         status = "requires_payment"
     db.commit()
 
@@ -199,6 +244,7 @@ def post_contribute(
         blockchain_status=solana_record["status"],
         on_chain=solana_record["on_chain"],
         explorer_url=solana_record["explorer_url"],
+        record_type=solana_record.get("record_type"),
         raised_amount=float(raised or 0),
     )
 

@@ -219,7 +219,9 @@ def test_fund_ledger_endpoints(client) -> None:
     transparency = client.get("/api/v1/fund/transparency")
     assert transparency.status_code == 200
     body = transparency.json()
-    assert body["smart_contract_address"]
+    # No SOLANA_PROGRAM_ID in tests: no contract address is claimed.
+    assert body["smart_contract_address"] is None
+    assert body["ledger_mode"] == "mock"
     assert body["total_transactions"] >= 0
 
 

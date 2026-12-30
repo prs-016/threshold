@@ -37,17 +37,25 @@ Main views:
 
 ## Solana integration
 
-THRESHOLD uses Solana devnet in two places.
+THRESHOLD records its funding flow on Solana devnet.
 
-1. **Devnet memo ledger.** The backend writes every contribution and every
-   tranche disbursement as an SPL Memo transaction holding a small JSON record.
-   The API returns the signature and an Explorer link, so anyone can check the
-   ledger. With no signer key set, writes are mocked and the rest of the app
-   works the same.
-2. **Anchor program** (`threshold/blockchain/programs/threshold_fund`). It
+1. **Anchor program** (`threshold/blockchain/programs/threshold_fund`). It
    models the funding lifecycle on chain: `initialize_round`,
    `record_contribution`, `submit_progress_report`, `disburse_tranche` and
-   `record_impact`.
+   `record_impact`, with deadlines, in-order tranche releases (40/30/30) and a
+   progress report required before each later tranche. When
+   `SOLANA_PROGRAM_ID` is set, the backend opens rounds on chain
+   (`POST /api/v1/admin/chain/init-round/{round_id}`) and records each
+   contribution and disbursement as a program call.
+2. **Memo fallback.** Without a deployed program, or when the program refuses a
+   step, the backend writes the record as an SPL Memo holding a small JSON
+   record. With no signer key at all, records are kept locally and marked as
+   mock, and the rest of the app works the same.
+
+Every record carries a `record_type` (`program`, `memo` or `mock`) and, when
+it is on chain, a devnet Explorer link. The **Ledger** page
+(`/ledger`, backed by `GET /api/v1/fund/ledger`) lists them. No donor email or
+personal data goes on chain.
 
 Details: [threshold/docs/blockchain.rst](threshold/docs/blockchain.rst).
 

@@ -56,6 +56,9 @@ class ContributionResponse(BaseModel):
     blockchain_status: str
     on_chain: bool = False
     explorer_url: Optional[str] = None
+    record_type: Optional[str] = Field(
+        default=None, description='"program", "memo" or "mock"; null while a Stripe payment is pending'
+    )
     raised_amount: float
 
 

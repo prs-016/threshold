@@ -43,3 +43,30 @@ describe("RegionBrief", () => {
     expect(await screen.findByTestId("region-not-found")).toHaveTextContent('There is no monitored region with the id "atlantis"');
   });
 });
+
+describe("RegionBrief model score", () => {
+  const scoreRoute = "/api/v1/regions/great_barrier_reef/score";
+  const base = { region_id: "great_barrier_reef", model_available: true, window_days: 30, alert_level: "critical", components: [] };
+
+  it("shows the ThresholdNet score and method", async () => {
+    renderBrief("great_barrier_reef", { ...routes, [scoreRoute]: { ...base, threshold_proximity_score: 7.94, method: "threshold_net" } });
+    const score = await screen.findByTestId("model-score");
+    expect(score).toHaveTextContent("7.9");
+    expect(screen.getByTestId("model-score-method")).toHaveTextContent("ThresholdNet");
+  });
+
+  it("labels heuristic scores", async () => {
+    renderBrief("great_barrier_reef", {
+      ...routes,
+      [scoreRoute]: { ...base, model_available: false, threshold_proximity_score: 6.2, method: "heuristic" },
+    });
+    expect(await screen.findByTestId("model-score-method")).toHaveTextContent("Heuristic");
+  });
+
+  it("keeps the brief working when the score endpoint fails", async () => {
+    renderBrief("great_barrier_reef"); // no score route -> 404
+    expect(await screen.findByRole("heading", { name: "Great Barrier Reef" })).toBeInTheDocument();
+    expect(await screen.findByTestId("model-score-unavailable")).toBeInTheDocument();
+    expect(screen.queryByTestId("model-score")).not.toBeInTheDocument();
+  });
+});

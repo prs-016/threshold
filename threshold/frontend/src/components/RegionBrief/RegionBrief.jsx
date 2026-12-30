@@ -5,6 +5,7 @@ import { formatAlertLevel } from "../../utils/format";
 import useRegionBrief from "../../hooks/useRegionBrief";
 
 import BranchingPaths from "./BranchingPaths";
+import ModelScore from "./ModelScore";
 import FundingIntelligence from "./FundingIntelligence";
 import NewsFeed from "./NewsFeed";
 import StressSignalDashboard from "./StressSignalDashboard";
@@ -83,6 +84,7 @@ export default function RegionBrief({
           <div className="rounded-[24px] border border-white/10 bg-black/20 px-5 py-4 text-right">
             <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">{loading ? "Syncing" : brief.source}</div>
             <div className="mt-1 font-mono text-4xl text-white">{score.toFixed(1)}</div>
+            <ModelScore score={brief.modelScore} loading={brief.modelScoreLoading} />
           </div>
         </div>
 
