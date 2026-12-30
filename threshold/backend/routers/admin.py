@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -137,6 +137,20 @@ def trigger_ingest(background_tasks: BackgroundTasks, sync: bool = False, backte
     else:
         background_tasks.add_task(_run_ingest_background)
     return RefreshResponse(status="accepted", message="Ingestion started in the background. See /admin/data-sources.")
+
+
+@router.get(
+    "/whoami",
+    dependencies=admin_only,
+    summary="Check an admin token (requires X-Admin-Token)",
+    responses={403: {"description": "Admin endpoints disabled, or token missing or wrong"}},
+)
+def admin_whoami(response: Response) -> dict:
+    """Answers {"ok": true} when X-Admin-Token is valid, so the /admin page can
+    check a token before keeping it. It uses the same guard as every admin write,
+    so a 403 says nothing more than those endpoints already do."""
+    response.headers["Cache-Control"] = "no-store"
+    return {"ok": True}
 
 
 @router.get("/solana-status", summary="Server Solana keypair status and balance")

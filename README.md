@@ -358,6 +358,33 @@ years (SST anomaly, DHW and Bleaching Alert Area, about 68% of the thermal
 score's weight); each case reports that coverage. Event onsets have month
 precision, so lead times are approximate to within a few weeks.
 
+## Admin dashboard
+
+`/admin` is an operator page for the admin endpoints that already exist. It is
+not linked from the navbar, and every host config marks it
+`X-Robots-Tag: noindex` (the page also adds a robots meta tag).
+
+- **Sign in** with the server's `ADMIN_TOKEN`. The page checks it with
+  `GET /api/v1/admin/whoami` (answers `{"ok": true}`, or the same 403 as any
+  admin write) and only then keeps it, in `sessionStorage` for this tab. It is
+  sent as the `X-Admin-Token` header, never in a URL, a cookie or a log, and is
+  removed on **Sign out**, when the tab closes, or when the server answers 403.
+  The token gives write access, so use it only on a device you trust.
+- **Panels**: data ingestion (run in the background or wait, plus each data
+  source's status and last error); rescore (background or wait); funding rounds
+  (create a round, disburse the next unreleased tranche, open a round on the
+  Solana program, file a progress report, record before/after impact scores);
+  alerts (masked subscriptions, activate a stored webhook); Solana status
+  (signer, devnet balance, ledger mode, program id). There is no backtest
+  endpoint, so the page offers none.
+- Every write opens an in-page confirm dialog that names the action and its
+  target. The answer is shown after it runs: status, `record_type`, a Solana
+  Explorer link (devnet, only for `explorer.solana.com` URLs) and any
+  `fallback_reason`. Missing values read "No data".
+
+With `ADMIN_TOKEN` unset every admin endpoint answers 403, so the page can't
+sign in. No new environment variables.
+
 ## Credits
 
 - **Prakhar Shah**: project lead and maintainer.

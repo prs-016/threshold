@@ -106,6 +106,8 @@ Admin
 
 - ``GET /api/v1/admin/data-sources``: data source statistics.
 - ``GET /api/v1/admin/solana-status``: server signer status and devnet balance.
+- ``GET /api/v1/admin/whoami`` (**admin**): ``{"ok": true}`` for a valid token, the same 403
+  as other admin routes otherwise. The ``/admin`` page uses it to check a token.
 - ``POST /api/v1/admin/refresh-data`` and ``POST /api/v1/admin/refresh-data/sync`` (**admin**).
 - ``POST /api/v1/admin/score-update`` and ``POST /api/v1/admin/score-update/sync`` (**admin**):
   rescore every region, then run the threshold-alert evaluator.

@@ -58,3 +58,8 @@
 
 /backtest
   Content-Security-Policy: frame-ancestors 'self'
+  Content-Security-Policy: frame-ancestors 'self'
+
+/admin
+  Content-Security-Policy: frame-ancestors 'self'
+  X-Robots-Tag: noindex

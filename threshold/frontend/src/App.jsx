@@ -24,6 +24,8 @@ const BacktestPage = lazy(() => import("./pages/BacktestPage"));
 const EmbedPage = lazy(() => import("./pages/EmbedPage"));
 // Shareable donation receipt (no nav link; reached from the donate modal or a shared URL).
 const ReceiptPage = lazy(() => import("./pages/ReceiptPage"));
+// Operator dashboard: reachable by URL only (not in the navbar), own chunk.
+const AdminPage = lazy(() => import("./pages/AdminPage"));
 
 function PageFallback() {
   return (
@@ -57,6 +59,7 @@ export function AppRoutes() {
             <Route path="/receipt/:receiptId" element={<ReceiptPage />} />
             <Route path="/vote" element={<VotePage />} />
             <Route path="/backtest" element={<BacktestPage />} />
+            <Route path="/admin" element={<AdminPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

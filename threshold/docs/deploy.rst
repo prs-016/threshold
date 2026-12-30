@@ -31,3 +31,14 @@ Frontend on Vercel
 
 ``frontend/vercel.json`` rewrites every path to ``index.html`` so a refresh on
 a client-side route doesn't 404.
+
+Admin page
+----------
+
+``/admin`` (not linked in the navbar) is the operator dashboard for the admin
+endpoints. ``vercel.json``, ``public/_headers`` and ``nginx.conf.template`` all
+send ``X-Robots-Tag: noindex`` for it and keep the app's framing rules. Sign in
+with ``ADMIN_TOKEN``; the token stays in the tab's ``sessionStorage`` and goes
+to the API only as the ``X-Admin-Token`` header. If the frontend and backend
+are on different origins, ``CORS_ORIGINS`` must list the frontend so the
+browser may send that header.
