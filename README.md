@@ -57,6 +57,27 @@ it is on chain, a devnet Explorer link. The **Ledger** page
 (`/ledger`, backed by `GET /api/v1/fund/ledger`) lists them. No donor email or
 personal data goes on chain.
 
+### Solana Pay donations (devnet USDC)
+
+The donate modal has a **Pay with Solana (devnet USDC)** option. The backend
+creates a [Solana Pay](https://docs.solanapay.com/spec) transfer request
+(`POST /api/v1/funding/rounds/{round_id}/solana-pay`) with a fresh `reference`
+key, and the modal shows it as a QR code plus an "Open in wallet" link. The
+donor's wallet (Phantom, Solflare, set to devnet) signs the USDC transfer
+itself. The modal polls `GET /api/v1/funding/solana-pay/{reference}` every 3 s;
+the backend finds the transfer by its reference, checks that the recipient's
+devnet USDC balance grew by exactly the requested amount, then adds it to the
+round once, writes the donor's signature to the ledger (`record_type`
+`solana_pay`) and records the contribution through the program or memo path as
+above. Requests expire after 30 minutes.
+
+Devnet test tokens only: the endpoints refuse to run unless `SOLANA_RPC_URL`
+is devnet or a local validator. Set `SOLANA_PAY_RECIPIENT` to a devnet wallet
+you control (otherwise the `SOLANA_KEYPAIR` signer receives the tokens; with
+neither set, Solana Pay answers 409). Devnet USDC comes from Circle's faucet
+(mint `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`); 1 devnet USDC is counted
+as 1 USD.
+
 Details: [threshold/docs/blockchain.rst](threshold/docs/blockchain.rst).
 
 ## Architecture
@@ -152,6 +173,7 @@ The full list, with comments, is in
 | `STRIPE_SECRET_KEY` / `VITE_STRIPE_PUBLISHABLE_KEY` | backend / frontend | Stripe test mode. Empty = demo pledges |
 | `SOLANA_KEYPAIR` | backend | Devnet signer (JSON byte array or base58). Empty = mocked writes |
 | `SOLANA_PROGRAM_ID` | backend, client | Anchor program id after deploy |
+| `SOLANA_PAY_RECIPIENT` | backend | Devnet wallet that receives Solana Pay USDC donations. Empty = the `SOLANA_KEYPAIR` signer; neither = Solana Pay off |
 | `DATABASE_URL` | backend | Defaults to SQLite in `threshold/backend` |
 | `SNOWFLAKE_*` | backend, scripts | Optional Snowflake warehouse |
 | `VITE_API_URL` | frontend | Backend URL, baked in at build time |

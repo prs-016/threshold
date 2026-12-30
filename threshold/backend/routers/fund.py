@@ -205,7 +205,10 @@ def get_transparency_ledger(db: Session = Depends(get_db)) -> TransparencyLedger
         text(
             """
             SELECT
-                COALESCE(SUM(CASE WHEN tranche = 0 THEN amount_usdc ELSE 0 END), 0) AS total_volume_usd,
+                -- A Solana Pay payment row and its program/memo record describe the
+                -- same money, so only the record is counted.
+                COALESCE(SUM(CASE WHEN tranche = 0 AND COALESCE(record_type, '') != 'solana_pay'
+                    THEN amount_usdc ELSE 0 END), 0) AS total_volume_usd,
                 COUNT(*) AS total_transactions
             FROM solana_transactions
             """

@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     # Comma-separated charity wallet pubkeys for on-chain rounds (max 8). Empty:
     # the signer's own pubkey is used as a demo wallet.
     charity_wallets: str = ""
+    # Solana Pay donations (devnet USDC): the wallet that receives transfers.
+    # Empty: the SOLANA_KEYPAIR signer's pubkey; neither set: Solana Pay is off.
+    solana_pay_recipient: str = ""
 
     # Anonymous POST /funding/rounds/{id}/contribute: max requests per client IP
     # per minute (0 disables). TRUST_PROXY=1 reads the client IP from the first

@@ -70,6 +70,8 @@ STATUS_FAILED = "mock_rpc_failed"
 RECORD_PROGRAM = "program"
 RECORD_MEMO = "memo"
 RECORD_MOCK = "mock"
+# A donor's own Solana Pay transfer (the payer's signature), see services/solana_pay.py.
+RECORD_SOLANA_PAY = "solana_pay"
 
 
 class ProgramPathSkipped(Exception):
@@ -105,8 +107,13 @@ def build_memo(
     amount_usd: float,
     contribution_id: Optional[str] = None,
     tranche: int = 0,
+    payment_tx: Optional[str] = None,
 ) -> str:
-    """Structured, compact JSON memo (well under the ~566 byte memo limit)."""
+    """Structured, compact JSON memo (well under the ~566 byte memo limit).
+
+    payment_tx: the donor's own Solana Pay transfer signature, when the
+    contribution was paid on chain, so the record links to the payment.
+    """
     record: dict[str, Any] = {
         "app": APP_TAG,
         "v": 1,
@@ -117,6 +124,8 @@ def build_memo(
     }
     if contribution_id:
         record["contribution_id"] = contribution_id
+    if payment_tx:
+        record["payment_tx"] = payment_tx
     return json.dumps(record, separators=(",", ":"), sort_keys=True)
 
 
@@ -153,7 +162,7 @@ def explorer_url(tx_hash: Optional[str], on_chain: bool) -> Optional[str]:
 
 def record_type_for(status: Optional[str], stored: Optional[str] = None) -> str:
     """record_type of a stored row (rows written before the column existed have none)."""
-    if stored in (RECORD_PROGRAM, RECORD_MEMO, RECORD_MOCK):
+    if stored in (RECORD_PROGRAM, RECORD_MEMO, RECORD_MOCK, RECORD_SOLANA_PAY):
         return stored
     return RECORD_MEMO if status == STATUS_ON_CHAIN else RECORD_MOCK
 
@@ -419,6 +428,7 @@ class SolanaService:
         kind: str,
         contribution_id: Optional[str] = None,
         to_wallet: str = "verified-charity-wallet",
+        payment_tx: Optional[str] = None,
     ) -> dict:
         memo = build_memo(
             kind=kind,
@@ -426,6 +436,7 @@ class SolanaService:
             amount_usd=amount_usdc,
             contribution_id=contribution_id,
             tranche=tranche,
+            payment_tx=payment_tx,
         )
         tx_hash = f"mock_{uuid.uuid4().hex}"
         status = STATUS_MOCK

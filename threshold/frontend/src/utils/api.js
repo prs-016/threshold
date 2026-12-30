@@ -76,4 +76,8 @@ export const api = {
   getDataSources: () => request("/api/v1/admin/data-sources"),
   riskQuick: (lat, lon) => post("/api/v1/risk-assessment/quick", { lat, lon }),
   riskEnrich: (lat, lon) => post("/api/v1/risk-assessment/enrich", { lat, lon }),
+  // Solana Pay donations (devnet USDC): create a transfer request, then poll its status.
+  createSolanaPay: (roundId, payload) =>
+    post(`/api/v1/funding/rounds/${encodeURIComponent(roundId)}/solana-pay`, payload),
+  getSolanaPayStatus: (reference) => request(`/api/v1/funding/solana-pay/${encodeURIComponent(reference)}`),
 };

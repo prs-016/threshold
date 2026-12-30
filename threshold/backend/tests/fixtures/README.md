@@ -11,3 +11,5 @@ by the app outside the test suite and are not real observations.
 - `gdelt_*.json`, `gdelt_error.txt`: GDELT DOC 2.0 timelinevolraw, timelinetone, artlist and a plain-text error
 - `propublica_orgs.json`: ProPublica Nonprofit Explorer v2 organization payloads keyed by EIN
   (the third one deliberately has a name that does not match ours)
+- `solana_pay_transfer_tx.json`: a synthetic devnet Solana Pay USDC transfer as solana-py returns
+  getTransaction (jsonParsed) and getSignaturesForAddress; keys come from fixed test seeds
