@@ -58,6 +58,7 @@ export default function Navbar() {
           </Link>
           <Link to="/vote" className={getLinkClass('/vote')}>
             <Vote className="h-4 w-4"/> <span>Vote</span>
+          </Link>
           <Link to="/backtest" className={getLinkClass('/backtest')}>
             <History className="h-4 w-4"/> <span>Backtest</span>
           </Link>

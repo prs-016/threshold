@@ -57,7 +57,7 @@ export default function BacktestCaseCard({ summary }) {
           label={`Critical (score ≥ ${summary.critical?.threshold ?? 7})`}
           crossing={summary.critical}
           status={summary.status}
-          tone="text-red-alert"
+          tone="text-red-300"
         />
         <div className="rounded border border-grey-dark/60 p-3">
           <div className="text-[11px] uppercase tracking-wider text-orange">Peak DHW</div>
@@ -75,7 +75,7 @@ export default function BacktestCaseCard({ summary }) {
           {detail ? (
             <BacktestChart caseData={detail} />
           ) : error ? (
-            <p className="text-xs text-red-alert">Could not load the daily series.</p>
+            <p className="text-xs text-red-300">Could not load the daily series.</p>
           ) : (
             <p className="text-xs text-grey-mid">Loading the daily series…</p>
           )}
@@ -83,7 +83,7 @@ export default function BacktestCaseCard({ summary }) {
             <span><span className="text-teal-light">━</span> Score (0-10)</span>
             <span><span className="text-orange">━</span> DHW (°C-weeks)</span>
             <span><span className="text-yellow">●</span> watch crossing</span>
-            <span><span className="text-red-alert">●</span> critical crossing</span>
+            <span><span className="text-red-400">●</span> critical crossing</span>
           </div>
         </div>
       )}

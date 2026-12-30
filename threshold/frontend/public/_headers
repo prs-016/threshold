@@ -58,12 +58,10 @@
 
 /backtest
   Content-Security-Policy: frame-ancestors 'self'
-  Content-Security-Policy: frame-ancestors 'self'
 
 /admin
   Content-Security-Policy: frame-ancestors 'self'
   X-Robots-Tag: noindex
-  Content-Security-Policy: frame-ancestors 'self'
 
 # Service worker files (PWA): always revalidate so a new build is picked up.
 /sw.js

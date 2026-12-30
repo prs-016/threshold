@@ -16,7 +16,7 @@ export default function BacktestPage() {
 
       {loading && <p className="mt-6 text-sm text-grey-mid">Loading backtest…</p>}
       {!loading && error && (
-        <p className="mt-6 text-sm text-red-alert" role="alert">
+        <p className="mt-6 text-sm text-red-300" role="alert">
           The backtest could not be loaded.
         </p>
       )}
