@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Activity, ShieldAlert, Target, Compass, Database, ScrollText, Satellite, Columns } from 'lucide-react';
 import { Sprout } from 'lucide-react';
+import { Vote } from 'lucide-react';
 
 export default function Navbar() {
   const loc = useLocation();
@@ -48,6 +49,9 @@ export default function Navbar() {
           </Link>
           <Link to="/compare" className={getLinkClass('/compare')}>
             <Columns className="h-4 w-4"/> <span>Compare</span>
+          </Link>
+          <Link to="/vote" className={getLinkClass('/vote')}>
+            <Vote className="h-4 w-4"/> <span>Vote</span>
           </Link>
           <Link to="/fund" className={getLinkClass('/fund')}>
             <span className="bg-teal/20 text-teal-light px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider">

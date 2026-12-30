@@ -312,6 +312,51 @@ _TABLES = (
         updated_at TEXT NOT NULL
     )
     """,
+    # Donor voting: admin-created proposals (2-6 options) with open/close times.
+    """
+    CREATE TABLE IF NOT EXISTS proposals (
+        id TEXT PRIMARY KEY,
+        question TEXT NOT NULL,
+        description TEXT,
+        opens_at TEXT NOT NULL,
+        closes_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS proposal_options (
+        id TEXT PRIMARY KEY,
+        proposal_id TEXT NOT NULL,
+        label TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        FOREIGN KEY(proposal_id) REFERENCES proposals(id)
+    )
+    """,
+    # One vote per wallet per proposal; a later signed vote replaces it while open.
+    # signature/message keep the wallet's ed25519 proof so anyone can re-check it.
+    """
+    CREATE TABLE IF NOT EXISTS votes (
+        proposal_id TEXT NOT NULL,
+        wallet TEXT NOT NULL,
+        option_id TEXT NOT NULL,
+        signature TEXT NOT NULL,
+        message TEXT NOT NULL,
+        nonce TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (proposal_id, wallet),
+        FOREIGN KEY(proposal_id) REFERENCES proposals(id)
+    )
+    """,
+    # Single-use vote nonces (5 minute TTL).
+    """
+    CREATE TABLE IF NOT EXISTS vote_nonces (
+        nonce TEXT PRIMARY KEY,
+        issued_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        used_at TEXT
+    )
+    """,
     # One row per alert decision: sent, failed, would_send or skipped_cooldown.
     """
     CREATE TABLE IF NOT EXISTS alert_events (

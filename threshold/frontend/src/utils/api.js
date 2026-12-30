@@ -91,4 +91,9 @@ export const api = {
 
   // Verifiable donation receipt (contribution id or transaction signature).
   getReceipt: (id) => request(`/api/v1/receipts/${encodeURIComponent(id)}`),
+  // Donor voting: proposals, single-use nonces, wallet-signed votes, results with every vote.
+  getProposals: () => request("/api/v1/proposals"),
+  getProposalResults: (id) => request(`/api/v1/proposals/${encodeURIComponent(id)}/results`),
+  getVoteNonce: () => request("/api/v1/votes/nonce"),
+  castVote: (proposalId, payload) => post(`/api/v1/proposals/${encodeURIComponent(proposalId)}/vote`, payload),
 };

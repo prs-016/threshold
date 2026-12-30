@@ -298,6 +298,40 @@ On Render's free plan the disk isn't persistent, so subscriptions stored in
 SQLite are lost on restart; use a persistent `DATABASE_URL` to keep them. More:
 [threshold/docs/alerts.rst](threshold/docs/alerts.rst).
 
+## Donor voting
+
+Donors vote on priorities, such as which region the next matching round goes
+to, on the **Vote** page (`/vote`). An admin opens a proposal (a question with
+2 to 6 options and open/close times) with `POST /api/v1/proposals` and the
+`X-Admin-Token` header. To vote, the page connects an injected Solana wallet
+(Phantom or another Phantom-compatible provider) and asks it to sign this text
+with `signMessage`:
+
+```
+THRESHOLD vote
+proposal:<proposal id>
+option:<option id>
+nonce:<server nonce>
+issued:<ISO time>
+```
+
+The wallet signs a message only. Nothing goes on chain, no fee is paid, and the
+page never calls `signTransaction`. The backend gets a single-use nonce from
+`GET /api/v1/votes/nonce` (valid 5 minutes), rebuilds the text and checks the
+ed25519 signature with solders before it accepts
+`POST /api/v1/proposals/{id}/vote`. Each wallet has one vote per proposal; a
+later signed vote replaces the earlier one while the proposal is open.
+
+A vote's weight is the total of that wallet's paid Solana Pay donations
+(devnet USDC, each confirmed on chain; see above), counting donations paid
+before the proposal closes. Wallets with no donation can vote with weight 0;
+results show them separately. `VOTING_REQUIRE_DONATION=1` refuses them instead.
+`GET /api/v1/proposals/{id}/results` lists every vote's wallet, weight and
+signature, so anyone can re-check the tally. No email or name is collected.
+
+Env vars: `VOTING_REQUIRE_DONATION`, `VOTING_NONCE_RATE_LIMIT`. More:
+[threshold/docs/voting.rst](threshold/docs/voting.rst).
+
 ## Credits
 
 - **Prakhar Shah**: project lead and maintainer.

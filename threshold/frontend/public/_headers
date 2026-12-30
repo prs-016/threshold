@@ -52,3 +52,6 @@
 
 /receipt/*
   Content-Security-Policy: frame-ancestors 'self'
+
+/vote
+  Content-Security-Policy: frame-ancestors 'self'

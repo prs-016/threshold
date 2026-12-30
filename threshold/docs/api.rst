@@ -123,3 +123,22 @@ See :doc:`alerts` for the full behaviour.
 - ``GET /api/v1/alerts``: subscriptions (masked) and recent alert events (**admin**).
 - ``POST /api/v1/alerts/{subscription_id}/activate``: verify a stored webhook
   with a signed test POST and turn it on (**admin**).
+
+Donor voting
+------------
+
+See :doc:`voting` for the signed message and the weight rule.
+
+- ``GET /api/v1/votes/nonce``: a single-use nonce (5 minutes) and the server
+  time to sign as ``issued``. Rate-limited per IP.
+- ``GET /api/v1/proposals``: every proposal with its status
+  (``upcoming``, ``open``, ``closed``) and weighted tally.
+- ``GET /api/v1/proposals/{proposal_id}``: one proposal with its tally.
+- ``GET /api/v1/proposals/{proposal_id}/results``: the tally plus every vote
+  (wallet, option, weight, signature, signed text).
+- ``POST /api/v1/proposals`` (**admin**): ``{question, description?, options
+  (2-6), opens_at?, closes_at}``.
+- ``POST /api/v1/proposals/{proposal_id}/close`` (**admin**): close now.
+- ``POST /api/v1/proposals/{proposal_id}/vote``: ``{wallet, option_id, nonce,
+  issued, signature}`` (base58 ed25519 signature from the wallet's
+  ``signMessage``).

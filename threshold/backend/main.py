@@ -162,3 +162,7 @@ app.include_router(alerts_router.router, prefix=f"{settings.api_v1_str}/alerts",
 from routers import receipts as receipts_router  # noqa: E402  (verifiable donation receipts)
 
 app.include_router(receipts_router.router, prefix=f"{settings.api_v1_str}/receipts", tags=["receipts"])
+
+from routers import voting as voting_router  # noqa: E402  (donor voting, wallet-signed)
+
+app.include_router(voting_router.router, prefix=settings.api_v1_str, tags=["voting"])

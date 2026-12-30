@@ -155,6 +155,13 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     alerts_from_email: str = ""
 
+    # ── Donor voting (routers/voting.py, services/voting.py) ───────────────
+    # 1: wallets with no verified Solana Pay donation cannot vote. 0 (default):
+    # they can, with weight 0, and are counted separately in the results.
+    voting_require_donation: bool = False
+    # GET /votes/nonce: max requests per client IP per minute (0 disables).
+    voting_nonce_rate_limit: int = 30
+
     @property
     def cors_origin_list(self) -> list[str]:
         parsed = [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]
