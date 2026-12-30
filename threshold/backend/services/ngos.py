@@ -525,3 +525,42 @@ def donations_csv(donations: list[dict]) -> str:
 
 def now_iso() -> str:
     return voting.iso(datetime.now(timezone.utc))
+
+
+def map_features(db: Any) -> list[dict]:
+    """Verified NGOs for the map (services/map_layers.py): one point per region
+    the NGO works in, at that region's centre. Public profile fields only; the
+    contact email and wallet are never included."""
+    from services.map_layers import feature, point, region_index
+
+    regions = region_index(db)
+    rows = db.execute(
+        text(
+            "SELECT id, legal_name, ein, website, city, state, regions, reviewed_at "
+            "FROM ngos WHERE status = :s ORDER BY legal_name, id"
+        ),
+        {"s": STATUS_VERIFIED},
+    ).mappings().fetchall()
+    out = []
+    for row in rows:
+        for rid in split_regions(row["regions"]):
+            reg = regions.get(rid) or {}
+            geom = point(reg.get("lat"), reg.get("lon"))
+            out.append(feature(f"ngo:{row['id']}:{rid}", geom, {
+                "kind": "ngo",
+                "id": row["id"],
+                "name": row["legal_name"],
+                "ein": row["ein"],
+                "website": row["website"] or None,
+                "city": row["city"],
+                "state": row["state"],
+                "region_id": rid,
+                "region_name": reg.get("name"),
+                "position_basis": "region centre" if geom else None,
+                "date": (row["reviewed_at"] or "")[:10] or None,
+                "status": STATUS_VERIFIED,
+                "link": f"/ngos/{row['id']}",
+                "source": "THRESHOLD NGO portal (EIN checked on ProPublica, approved by an admin)",
+                "source_url": propublica_url(row["ein"]),
+            }))
+    return out

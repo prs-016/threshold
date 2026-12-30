@@ -67,8 +67,10 @@ export default function Navbar() {
           </Link>
           <Link to="/brief" className={getLinkClass('/brief')}>
             <Newspaper className="h-4 w-4"/> <span>This week</span>
+          </Link>
           <Link to="/matching" className={path.startsWith('/matching') ? getLinkClass(path) : getLinkClass('/matching')}>
             <HeartHandshake className="h-4 w-4"/> <span>Matching</span>
+          </Link>
           <Link to="/ngos" className={path.startsWith('/ngo') ? getLinkClass(path) : getLinkClass('/ngos')}>
             <Building2 className="h-4 w-4"/> <span>NGOs</span>
           </Link>

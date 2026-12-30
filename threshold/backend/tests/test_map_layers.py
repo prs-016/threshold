@@ -93,7 +93,9 @@ def test_layers_from_the_ingested_database(client) -> None:
     body = res.json()
     assert body["type"] == "ThresholdMapLayers"
     assert [layer["id"] for layer in body["layers"]][:7] == CORE_IDS
-    assert {s["id"] for s in body["skipped"]} == {"verified_ngos", "matching_pools"}
+    # NGOs and matching pools are installed now: their layers are present (empty in the fixture db).
+    assert body["skipped"] == []
+    assert {"verified_ngos", "matching_pools"} <= {layer["id"] for layer in body["layers"]}
 
     for layer in body["layers"]:
         assert layer["type"] == "FeatureCollection" and layer["error"] is None
@@ -135,7 +137,8 @@ def test_layers_from_the_ingested_database(client) -> None:
 def test_empty_database_still_answers_with_every_layer(temp_db) -> None:
     client, _eng, _ = temp_db
     body = client.get("/api/v1/map/layers").json()
-    assert [layer["id"] for layer in body["layers"]] == CORE_IDS
+    assert [layer["id"] for layer in body["layers"]] == CORE_IDS + ["verified_ngos", "matching_pools"]
+    assert _layer(body, "verified_ngos")["features"] == [] and _layer(body, "matching_pools")["features"] == []
     regions = _layer(body, "regions")["features"]
     assert all(r["properties"]["score"] is None and r["properties"]["trend"] is None for r in regions)
     assert all(r["properties"]["date"] is None for r in regions)
@@ -225,42 +228,40 @@ def test_score_trend_needs_two_full_windows() -> None:
     assert score_trend([6.0] * 30 + [5.0] * 30)["direction"] == "falling"
 
 
-def test_optional_layers_light_up_when_their_tables_exist(temp_db) -> None:
+def test_verified_ngos_and_live_pools_show_without_private_fields(temp_db) -> None:
     client, eng, _ = temp_db
+    now = "2026-12-01T00:00:00Z"
     with eng.begin() as conn:
-        conn.execute(text("CREATE TABLE matching_pools (id TEXT PRIMARY KEY, sponsor_name TEXT, region_id TEXT, "
-                          "round_id TEXT, cap_usd REAL, remaining_usd REAL, status TEXT, sponsor_wallet TEXT, "
-                          "contact_email TEXT, created_at TEXT)"))
         rid = conn.execute(text("SELECT id FROM funding_rounds WHERE region_id = 'arabian_sea'")).scalar()
-        conn.execute(text(
-            "INSERT INTO matching_pools VALUES ('mp1', 'Sponsor A', NULL, :rid, 1000, 400, 'active', 'W4ll3t', "
-            "'a@example.org', '2026-12-01'), ('mp2', 'Sponsor B', 'baltic_sea', NULL, 500, 0, 'closed', NULL, NULL, "
-            "'2026-11-01')"), {"rid": rid})
-        conn.execute(text("CREATE TABLE ngos (id TEXT PRIMARY KEY, name TEXT, region_id TEXT, status TEXT, "
-                          "login_email TEXT, created_at TEXT)"))
-        conn.execute(text("INSERT INTO ngos VALUES ('n1', 'Reef Org', 'great_barrier_reef', 'verified', "
-                          "'x@example.org', '2026-12-05'), ('n2', 'Pending Org', 'baltic_sea', 'pending', NULL, NULL)"))
+        pool = ("INSERT INTO matching_pools (id, sponsor_name, sponsor_wallet, ngo_wallet, region_id, round_id, ratio, "
+                "cap_usd, starts_at, ends_at, status, created_at) VALUES (:id, :name, 'W4ll3tSponsor', NULL, :reg, :rnd, "
+                "1.0, :cap, '2026-01-01T00:00:00Z', :ends, :st, :now)")
+        conn.execute(text(pool), [
+            {"id": "mp1", "name": "Sponsor A", "reg": None, "rnd": rid, "cap": 1000, "ends": "2999-01-01T00:00:00Z",
+             "st": "open", "now": now},
+            {"id": "mp2", "name": "Sponsor B", "reg": "baltic_sea", "rnd": None, "cap": 500,
+             "ends": "2999-01-01T00:00:00Z", "st": "closed", "now": now},
+        ])
+        ngo = ("INSERT INTO ngos (id, legal_name, ein, website, regions, contact_email, wallet, status, ein_check, "
+               "wallet_message, wallet_signature, reviewed_at, created_at, updated_at) VALUES (:id, :name, '12-3456789', "
+               "'https://reef.example', :regions, 'x@private.example', 'W4ll3tNgo', :st, 'matched', 'm', 's', :now, :now, :now)")
+        conn.execute(text(ngo), [
+            {"id": "n1", "name": "Reef Org", "regions": "great_barrier_reef,coral_triangle", "st": "verified", "now": now},
+            {"id": "n2", "name": "Pending Org", "regions": "baltic_sea", "st": "pending", "now": now},
+        ])
     res = client.get("/api/v1/map/layers")
     body = res.json()
     assert body["skipped"] == []
     pools = _layer(body, "matching_pools")
     assert pools["optional"] is True and pools["count"] == 1
     p = pools["features"][0]["properties"]
-    assert (p["name"], p["region_id"], p["cap_usd"], p["remaining_usd"], p["position_basis"]) == (
-        "Sponsor A", "arabian_sea", 1000, 400, "region centre")
+    assert (p["sponsor_name"], p["region_id"], p["cap_usd"], p["remaining_usd"], p["position_basis"]) == (
+        "Sponsor A", "arabian_sea", 1000.0, 1000.0, "region centre")
     ngos = _layer(body, "verified_ngos")["features"]
-    assert [n["properties"]["name"] for n in ngos] == ["Reef Org"]
-    for secret in ("W4ll3t", "example.org"):
+    assert sorted(n["properties"]["region_id"] for n in ngos) == ["coral_triangle", "great_barrier_reef"]
+    assert {n["properties"]["name"] for n in ngos} == {"Reef Org"}
+    for secret in ("W4ll3t", "private.example"):
         assert secret not in res.text
-
-
-def test_optional_layer_without_a_verification_column_is_skipped(temp_db) -> None:
-    client, eng, _ = temp_db
-    with eng.begin() as conn:
-        conn.execute(text("CREATE TABLE ngos (id TEXT PRIMARY KEY, name TEXT, region_id TEXT)"))
-        conn.execute(text("INSERT INTO ngos VALUES ('n1', 'Some Org', 'baltic_sea')"))
-    skipped = {s["id"]: s["reason"] for s in client.get("/api/v1/map/layers").json()["skipped"]}
-    assert "no column that marks verified_ngos" in skipped["verified_ngos"]
 
 
 def test_a_service_hook_wins_over_the_table(temp_db, monkeypatch) -> None:

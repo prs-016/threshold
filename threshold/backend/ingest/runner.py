@@ -345,7 +345,6 @@ def run_ingestion(
             "score_update": score,
             "alerts": alerts,
             "attestation": attestation,
-
             "triggers": triggers,
         }
     finally:

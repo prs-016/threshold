@@ -85,6 +85,15 @@ describe("map layer helpers", () => {
     expect(featureLinks(byId("station:no_position")).some((l) => l.href)).toBe(false); // javascript: dropped
   });
 
+  it("links NGO and matching pool items to their pages", () => {
+    expect(featureLinks({ properties: { kind: "ngo", id: "ngo 1" } })).toEqual([
+      { label: "NGO profile", to: "/ngos/ngo%201" },
+    ]);
+    expect(featureLinks({ properties: { kind: "matching_pool", id: "mp1" } })).toEqual([
+      { label: "Matching pool", to: "/matching/mp1" },
+    ]);
+  });
+
   it("history helpers: day arithmetic and per-day scores", () => {
     expect(addDays("2016-01-01", 31)).toBe("2016-02-01");
     expect(daysBetween("2016-01-01", "2016-01-31")).toBe(30);

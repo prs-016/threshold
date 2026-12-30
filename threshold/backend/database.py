@@ -415,7 +415,8 @@ _TABLES = (
         date TEXT NOT NULL,
         canonical TEXT NOT NULL,
         PRIMARY KEY (attestation_id, idx)
-
+    )
+    """,
     # Matching pools: a sponsor matches Solana Pay donations to a region or a
     # round (exactly one of region_id / round_id) at a ratio, up to cap_usd,
     # between starts_at and ends_at. status open|closed|settled.
@@ -461,7 +462,8 @@ _TABLES = (
         record_type TEXT,
         PRIMARY KEY (pool_id, donation_reference),
         FOREIGN KEY(pool_id) REFERENCES matching_pools(id)
-
+    )
+    """,
     # NGO portal: a charity's application and, once an admin approves it, its
     # public profile and payout wallet. Only public organisation details plus an
     # optional contact email (never shown publicly). status: pending | verified |
@@ -551,7 +553,6 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("region_features", "nitrate_umol_l", "REAL"),
     # Data fingerprints: the attestation run the region's score inputs came from.
     ("regions", "attestation_run_id", "TEXT"),
-
     # Weekly region brief by email (services/briefs.py): opt-in, off by default.
     ("alert_subscriptions", "weekly_brief", "INTEGER NOT NULL DEFAULT 0"),
 )

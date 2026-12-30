@@ -755,3 +755,39 @@ def all_pools(db: Session, *, region_id: Optional[str] = None, round_id: Optiona
             {"region": region_id},
         ).fetchall()
     return db.execute(text(f"SELECT {POOL_COLUMNS} FROM matching_pools ORDER BY created_at DESC, id")).fetchall()
+
+
+def map_features(db: Session) -> list[dict]:
+    """Active and upcoming matching pools for the map (services/map_layers.py),
+    at their region's centre (a round pool uses its round's region)."""
+    from services.map_layers import feature, point, region_index
+
+    regions = region_index(db)
+    out = []
+    for pool in all_pools(db):
+        p = pool_payload(db, pool)
+        if p["phase"] not in (PHASE_ACTIVE, PHASE_UPCOMING):
+            continue
+        reg = regions.get(p["region_id"] or "") or {}
+        geom = point(reg.get("lat"), reg.get("lon"))
+        out.append(feature(f"matching_pool:{p['id']}", geom, {
+            "kind": "matching_pool",
+            "id": p["id"],
+            "name": f"{p['sponsor_name']} {p['ratio_label']} match",
+            "sponsor_name": p["sponsor_name"],
+            "ratio_label": p["ratio_label"],
+            "cap_usd": p["cap_usd"],
+            "matched_usd": p["matched_usd"],
+            "remaining_usd": p["remaining_usd"],
+            "phase": p["phase"],
+            "ends_at": p["ends_at"],
+            "round_id": p["round_id"],
+            "region_id": p["region_id"],
+            "region_name": p["region_name"],
+            "position_basis": "region centre" if geom else None,
+            "date": (p["starts_at"] or "")[:10] or None,
+            "link": f"/matching/{p['id']}",
+            "source": "THRESHOLD matching pools",
+            "source_url": None,
+        }))
+    return out

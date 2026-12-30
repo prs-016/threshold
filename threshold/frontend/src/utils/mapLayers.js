@@ -187,6 +187,8 @@ export function featureLinks(f) {
   if (p.region_id) links.push({ label: `Region: ${p.region_name || p.region_id}`, to: `/region/${enc(p.region_id)}` });
   if (p.round_id) links.push({ label: "Funding round", to: `/impact/${enc(p.round_id)}` });
   if (p.receipt_id) links.push({ label: "Receipt", to: `/receipt/${enc(p.receipt_id)}` });
+  if (p.kind === "ngo" && p.id) links.push({ label: "NGO profile", to: `/ngos/${enc(p.id)}` });
+  if (p.kind === "matching_pool" && p.id) links.push({ label: "Matching pool", to: `/matching/${enc(p.id)}` });
   if (p.kind === "bleaching_event") links.push({ label: "Backtest of this event", to: "/backtest" });
   const href = safeHttpUrl(p.source_url);
   if (href && href.startsWith("https://")) links.push({ label: "Source", href });
