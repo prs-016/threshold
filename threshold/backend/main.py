@@ -93,7 +93,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# Outermost: opens CORS to any origin for GET /api/v1/regions/{id}/summary only (embed widget).
+# Outermost: opens CORS to any origin for the public GET paths only (embed summary, feeds, exports).
 app.add_middleware(PublicSummaryCORSMiddleware)
 
 
@@ -170,3 +170,8 @@ app.include_router(voting_router.router, prefix=settings.api_v1_str, tags=["voti
 from routers import backtest as backtest_router  # noqa: E402  (score lead times before past events)
 
 app.include_router(backtest_router.router, prefix=f"{settings.api_v1_str}/backtest", tags=["backtest"])
+
+from routers import open_data as open_data_router  # noqa: E402  (public feeds and exports)
+
+app.include_router(open_data_router.feeds_router, prefix=f"{settings.api_v1_str}/feeds", tags=["open-data"])
+app.include_router(open_data_router.export_router, prefix=f"{settings.api_v1_str}/export", tags=["open-data"])

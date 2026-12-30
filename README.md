@@ -385,6 +385,28 @@ not linked from the navbar, and every host config marks it
 With `ADMIN_TOKEN` unset every admin endpoint answers 403, so the page can't
 sign in. No new environment variables.
 
+## Open data and feeds
+
+Region status changes and every stored measurement are public and readable
+from any site (CORS `*`, GET only), for NGOs, newsrooms and researchers. The
+Sources page has a "Data & feeds" section, and each region brief has
+"Download data".
+
+- `GET /api/v1/feeds/status.json` (JSON Feed 1.1) and
+  `GET /api/v1/feeds/status.rss` (RSS 2.0): one item per region per day when
+  the measured daily score changes alert level or moves by 0.5 or more against
+  the previous scored day. Days without a score are skipped; no data means an
+  empty feed. `?region=<id>`, `?limit=` (max 500).
+- `GET /api/v1/export/regions/{id}.csv` / `.json`: every `region_features`
+  column for the region, with `?from=` / `?to=` (YYYY-MM-DD). An empty cell or
+  `null` means not measured. `/meta.json` lists each column, its unit and
+  source, and a licence note per provider ("see provider terms" where unsure).
+- `GET /api/v1/export/all.zip`: every region's CSV plus `manifest.json`,
+  streamed, uncompressed size capped by `EXPORT_ZIP_MAX_MB` (default 50).
+
+Env vars: `PUBLIC_APP_URL` (frontend URL for item links; empty = no links),
+`EXPORT_ZIP_MAX_MB`. More: [threshold/docs/open-data.rst](threshold/docs/open-data.rst).
+
 ## Credits
 
 - **Prakhar Shah**: project lead and maintainer.

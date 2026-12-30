@@ -172,3 +172,17 @@ stored history reports ``status: "no_history"`` and null numbers.
 - ``POST /api/v1/admin/ingest?backtest=true`` (**admin**): an ingestion run
   that also stores each station's full file in ``region_history`` (combine with
   ``sync=true`` to wait). ``INGEST_BACKTEST_HISTORY=1`` does this on every run.
+
+Open data: feeds and exports
+----------------------------
+
+See :doc:`open-data`. All public, read-only and readable from any origin.
+
+- ``GET /api/v1/feeds/status.json``: JSON Feed 1.1 of region status changes
+  (``?region=<id>``, ``?limit=1..500``, default 100).
+- ``GET /api/v1/feeds/status.rss``: the same items as RSS 2.0.
+- ``GET /api/v1/export/regions/{region_id}.csv`` and ``.json``: the region's
+  stored time series, every column (``?from=YYYY-MM-DD&to=YYYY-MM-DD``).
+- ``GET /api/v1/export/regions/{region_id}/meta.json``: columns, units, sources
+  and licence notes.
+- ``GET /api/v1/export/all.zip``: every region's CSV plus ``manifest.json``.

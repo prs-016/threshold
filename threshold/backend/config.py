@@ -167,6 +167,12 @@ class Settings(BaseSettings):
     # GET /votes/nonce: max requests per client IP per minute (0 disables).
     voting_nonce_rate_limit: int = 30
 
+    # ── Public feeds and open-data export (routers/open_data.py) ───────────
+    # Public frontend URL for region links in the status feeds (empty = no links).
+    public_app_url: str = ""
+    # Cap on the uncompressed size of GET /api/v1/export/all.zip (MB).
+    export_zip_max_mb: float = 50.0
+
     @property
     def cors_origin_list(self) -> list[str]:
         parsed = [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]

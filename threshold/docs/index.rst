@@ -21,5 +21,7 @@ model layer, and a Solana Anchor program plus devnet memo ledger.
    alerts
    voting
 
+   open-data
+
    embed
    receipts
