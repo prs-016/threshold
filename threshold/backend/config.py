@@ -173,6 +173,11 @@ class Settings(BaseSettings):
     # Cap on the uncompressed size of GET /api/v1/export/all.zip (MB).
     export_zip_max_mb: float = 50.0
 
+    # ── Data fingerprints (services/data_attestation.py, /api/v1/attestations) ─
+    # Keep the canonical rows (needed to build proofs) of this many newest
+    # ingestion runs; older runs keep only their roots. 0 keeps every run.
+    attestation_keep_leaf_runs: int = 10
+
     @property
     def cors_origin_list(self) -> list[str]:
         parsed = [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]

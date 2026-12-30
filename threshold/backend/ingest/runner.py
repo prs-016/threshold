@@ -315,6 +315,10 @@ def run_ingestion(
             backtest = settings.ingest_backtest_history
         data = collect(client=client, sources=sources, charity_eins=eins or None, sleep=sleep, backtest=backtest)
         summary = store_all(engine, data)
+        # Fingerprint what was just stored (Merkle roots, run root on devnet when configured).
+        from services.data_attestation import attest_run_safely
+
+        attestation = attest_run_safely(engine, data)
         from score_pipeline import run_score_update
 
         score = run_score_update(engine)
@@ -330,6 +334,7 @@ def run_ingestion(
             "sources": summary,
             "score_update": score,
             "alerts": alerts,
+            "attestation": attestation,
         }
     finally:
         _lock.release()

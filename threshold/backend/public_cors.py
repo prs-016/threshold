@@ -30,6 +30,8 @@ PUBLIC_OPEN_DATA_PATHS = (
     re.compile(r"^/api/v1/feeds/status\.(json|rss)$"),
     re.compile(r"^/api/v1/export/regions/[^/]+(\.csv|\.json|/meta\.json)$"),
     re.compile(r"^/api/v1/export/all\.zip$"),
+    # Data fingerprints (routers/attestations.py): roots, runs and proofs. GET only.
+    re.compile(r"^/api/v1/attestations(/runs(/[^/]+)?|/proof|/[^/]+(/rows)?)?$"),
 )
 _EXPOSED_DOWNLOAD_HEADERS = "Content-Disposition, Link"
 _ALLOWED_METHODS = ("GET", "HEAD")

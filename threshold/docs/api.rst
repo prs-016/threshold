@@ -186,3 +186,20 @@ See :doc:`open-data`. All public, read-only and readable from any origin.
 - ``GET /api/v1/export/regions/{region_id}/meta.json``: columns, units, sources
   and licence notes.
 - ``GET /api/v1/export/all.zip``: every region's CSV plus ``manifest.json``.
+
+Data fingerprints
+-----------------
+
+See :doc:`verification`. Public and read-only (GET readable from any origin).
+
+- ``GET /api/v1/attestations``: Merkle roots per source and region per run
+  (``?source``, ``?region``, ``?run_id``, ``?limit``, ``?offset``).
+- ``GET /api/v1/attestations/runs``, ``/runs/latest``, ``/runs/{run_id}``:
+  run roots, row counts, devnet memo signature and explorer link.
+- ``GET /api/v1/attestations/proof?source=&region=&date=``: leaf, proof path,
+  root and run proof for a stored reading.
+- ``GET /api/v1/attestations/{id}`` and ``/{id}/rows``: one attestation and its
+  canonical rows.
+- ``POST /api/v1/attestations/verify``: check a submitted row and proof (no writes).
+- ``GET /api/v1/regions/{region_id}/score`` now also returns
+  ``data_attestation`` (the run its inputs came from, or ``null``).

@@ -175,3 +175,7 @@ from routers import open_data as open_data_router  # noqa: E402  (public feeds a
 
 app.include_router(open_data_router.feeds_router, prefix=f"{settings.api_v1_str}/feeds", tags=["open-data"])
 app.include_router(open_data_router.export_router, prefix=f"{settings.api_v1_str}/export", tags=["open-data"])
+
+from routers import attestations as attestations_router  # noqa: E402  (data fingerprints: Merkle roots, proofs)
+
+app.include_router(attestations_router.router, prefix=f"{settings.api_v1_str}/attestations", tags=["attestations"])

@@ -424,6 +424,7 @@ def run_score_update(engine: Engine) -> dict:
                 {**fields, "rid": rid},
             )
 
+    _record_attestation_runs(engine)
     attention = update_media_attention(engine)
     all_scores = [m["score"] for ms in by_region.values() for m in ms if m["score"] is not None]
     summary = {
@@ -445,6 +446,17 @@ def run_score_update(engine: Engine) -> dict:
         )
     logger.info("Score update complete: %s", summary)
     return summary
+
+
+def _record_attestation_runs(engine: Engine) -> None:
+    """regions.attestation_run_id for the scores just written (services/data_attestation.py). Never raises."""
+    try:
+        from services.data_attestation import record_score_runs
+
+        with engine.begin() as conn:
+            record_score_runs(conn)
+    except Exception as exc:
+        logger.warning("Could not record the attestation run behind the scores: %s", exc)
 
 
 ATTENTION_WINDOW_DAYS = 30

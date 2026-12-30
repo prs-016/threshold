@@ -1,4 +1,4 @@
-import { DataFeeds, DataSourcesPanel } from "../components/DataSources";
+import { DataFeeds, DataSourcesPanel, VerifyData } from "../components/DataSources";
 import useDataSources from "../hooks/useDataSources";
 
 export default function DataSourcesPage() {
@@ -24,6 +24,9 @@ export default function DataSourcesPage() {
       </div>
       <div className="mt-6">
         <DataFeeds />
+      </div>
+      <div className="mt-6">
+        <VerifyData />
       </div>
     </div>
   );

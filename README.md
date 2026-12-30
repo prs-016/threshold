@@ -442,6 +442,30 @@ Sources page has a "Data & feeds" section, and each region brief has
 Env vars: `PUBLIC_APP_URL` (frontend URL for item links; empty = no links),
 `EXPORT_ZIP_MAX_MB`. More: [threshold/docs/open-data.rst](threshold/docs/open-data.rst).
 
+## Data verification
+
+Every ingestion run fingerprints what it stored, so anyone can check that a
+reading was not edited after it was fetched. For each source and region, the
+run's readings are written in a canonical form (sorted keys, six decimals,
+half-even), hashed with SHA-256 into a Merkle tree (0x00 leaf / 0x01 node
+prefixes), and the roots are combined into one run root (0x02 run leaves).
+With a devnet signer (`SOLANA_KEYPAIR`) the run root is written to Solana
+devnet in an SPL Memo; without one it is stored as not on chain.
+
+- `GET /api/v1/attestations`, `/attestations/runs`, `/attestations/runs/{id}`:
+  roots, row counts, fetch URLs and devnet links.
+- `GET /api/v1/attestations/proof?source=&region=&date=`: leaf, proof path and
+  roots for a stored reading; `POST /api/v1/attestations/verify` checks one.
+- `GET /api/v1/regions/{id}/score` names the attestation run behind the score
+  (`data_attestation`).
+- The Sources page has a "Verify" section that checks a proof in your browser,
+  and `python threshold/scripts/verify_data.py --api <backend URL> --current`
+  redoes everything from the public API and the devnet memo (standard library
+  only).
+
+Env var: `ATTESTATION_KEEP_LEAF_RUNS` (proof rows kept for the newest N runs,
+default 10). More: [threshold/docs/verification.rst](threshold/docs/verification.rst).
+
 ## Credits
 
 - **Prakhar Shah**: project lead and maintainer.

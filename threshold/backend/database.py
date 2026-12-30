@@ -372,6 +372,51 @@ _TABLES = (
         created_at TEXT NOT NULL
     )
     """,
+    # Data fingerprints (services/data_attestation.py): one row per ingestion
+    # run with the combined Merkle root and its devnet memo signature.
+    """
+    CREATE TABLE IF NOT EXISTS data_attestation_runs (
+        run_id TEXT PRIMARY KEY,
+        fetched_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        run_root TEXT NOT NULL,
+        attestation_count INTEGER NOT NULL,
+        row_count INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        tx_signature TEXT,
+        memo TEXT,
+        error TEXT,
+        canon_version INTEGER NOT NULL
+    )
+    """,
+    # One Merkle root per source and region per run, with the fetch URLs.
+    """
+    CREATE TABLE IF NOT EXISTS data_attestations (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL,
+        source TEXT NOT NULL,
+        region_id TEXT NOT NULL,
+        row_count INTEGER NOT NULL,
+        root TEXT NOT NULL,
+        run_leaf TEXT NOT NULL,
+        fetched_at TEXT NOT NULL,
+        date_from TEXT,
+        date_to TEXT,
+        fetch_urls TEXT,
+        canon_version INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    # The canonical rows behind each root, kept for the newest runs so proofs can be built.
+    """
+    CREATE TABLE IF NOT EXISTS data_attestation_leaves (
+        attestation_id TEXT NOT NULL,
+        idx INTEGER NOT NULL,
+        date TEXT NOT NULL,
+        canonical TEXT NOT NULL,
+        PRIMARY KEY (attestation_id, idx)
+    )
+    """,
 )
 
 # (table, column, SQL type) added to older databases. All nullable.
@@ -425,6 +470,8 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("region_features", "chlorophyll_mg_m3", "REAL"),
     ("region_features", "o2_ml_l", "REAL"),
     ("region_features", "nitrate_umol_l", "REAL"),
+    # Data fingerprints: the attestation run the region's score inputs came from.
+    ("regions", "attestation_run_id", "TEXT"),
 )
 
 

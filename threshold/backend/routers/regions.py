@@ -169,9 +169,12 @@ def get_region_trajectory(region_id: str, db: Session = Depends(get_db)) -> Regi
 )
 def get_region_score(region_id: str, db: Session = Depends(get_db)) -> RegionScore:
     try:
-        return RegionScore(**model_registry.score_region(db, region_id))
+        scored = model_registry.score_region(db, region_id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail="Region not found") from exc
+    from services.data_attestation import score_attestation
+
+    return RegionScore(**scored, data_attestation=score_attestation(db, region_id))
 
 
 @router.get(

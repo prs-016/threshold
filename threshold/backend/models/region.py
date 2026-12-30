@@ -130,6 +130,11 @@ class RegionScore(BaseModel):
         description="Date each sparse input (o2_current, nitrate_anomaly, chlorophyll_anomaly) was measured",
     )
     components: list[ScoreComponent] = []
+    data_attestation: Optional[dict] = Field(
+        default=None,
+        description="The data attestation run the score's inputs came from (run id, run root, devnet link); "
+        "null when the inputs were not attested (for example loaded from a snapshot)",
+    )
 
 
 class RegionWidgetSummary(BaseModel):
