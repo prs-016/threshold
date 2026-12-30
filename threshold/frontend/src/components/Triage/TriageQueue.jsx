@@ -14,6 +14,8 @@ const CSV_COLUMNS = [
   ["funding_gap", "Funding gap (USD)"],
   ["population_affected", "Population affected"],
   ["primary_driver", "Primary driver"],
+  ["alert_level", "Alert level"],
+  ["data_coverage", "Data coverage (0-1)"],
 ];
 
 function csvCell(value) {

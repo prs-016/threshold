@@ -8,21 +8,21 @@ logger = logging.getLogger(__name__)
 
 # ── Tour narration script ──────────────────────────────────────────────────────
 TOUR_SCRIPT = """
-Welcome to THRESHOLD — a real-time climate crisis intelligence platform built to detect ecological tipping points before they become irreversible.
+Welcome to THRESHOLD — a climate intelligence platform built on public ocean data to flag ecological tipping points early.
 
-What you're seeing is the War Room: a live three-dimensional globe showing eight of the world's most critically stressed marine and coastal ecosystems. Each pulsing ring represents a region approaching a point of no return. The color spectrum tells the story — teal for stable, shifting through yellow and orange, to red for critical.
+What you're seeing is the War Room: a live three-dimensional globe showing eight of the world's most critically stressed marine and coastal ecosystems. Each pulsing ring is a monitored region. The color spectrum tells the story — teal for stable, shifting through yellow and orange, to red for critical.
 
-The faint glowing points scattered across the ocean surfaces are live measurements from CalCOFI oceanographic stations — data from the Scripps Institution of Oceanography, tracking chlorophyll anomalies, dissolved oxygen levels, and sea surface temperature in real time. When those points glow orange, a biological alarm is ringing.
+The glowing points on the ocean show the latest measured readings for each region: sea surface temperature, temperature anomaly and degree heating weeks from NOAA Coral Reef Watch, with Open-Meteo sea temperature where no reef station exists. Where a value is not measured, THRESHOLD shows no data instead of a guess.
 
-In the top right corner, notice the Critical Anomaly badge — this is the most endangered ecosystem on the planet right now, and a precise countdown of exactly how many days remain before it crosses its ecological threshold.
+In the top right corner, the Critical Anomaly badge shows the monitored region with the highest current score, and a projection of how many days remain before it reaches the threshold at its current trend.
 
-Navigate to Triage to see the full operational priority queue. Every monitored region is ranked by urgency, scored by ThresholdNet — our custom bidirectional LSTM neural network with attention, trained on IPCC, NOAA, and EPA scientific thresholds. This is not a guess. This is physics.
+Navigate to Triage to see the full priority queue. Every monitored region with data is ranked by a score built on IPCC, NOAA and EPA thresholds, and each score shows how much of its inputs were actually measured. ThresholdNet, our neural network, runs only when every input it needs is available.
 
-Click into any Region Brief for a full intelligence dossier — live stress signals, sea temperature anomalies, dissolved oxygen depletion curves, funding gaps, and branching intervention scenarios modeled from historical data.
+Click into any Region Brief for its stress signals, sea temperature anomalies, heat stress, the global CO2 background from Mauna Loa, and the funding gap.
 
-The Counterfactual Engine answers the hardest question in disaster response: what would it have cost if we had acted sooner? The answer is always the same. Prevention costs a fraction of recovery. One dollar deployed before a threshold is crossed is worth up to fourteen dollars after.
+The Counterfactual Engine asks what it would have cost to act sooner, using real historical events. Cost figures appear only where a sourced estimate exists.
 
-The Funding Gap Radar exposes where the system is failing — regions with critical scores that receive almost no committed capital. These are the blind spots where ecosystems collapse quietly, without headlines.
+The Funding Gap Radar compares each region's score with its funding and with real news attention measured by GDELT, to show where stressed ecosystems get the least notice.
 
 And finally, the Threshold Fund is where data becomes action. Every contribution triggers a Stripe payment and an immutable record on the Solana blockchain — publicly verifiable by anyone, no crypto wallet required.
 
@@ -33,14 +33,14 @@ Let's begin.
 
 # Per-step narration scripts
 STEP_SCRIPTS: list[str] = [
-    "Welcome to THRESHOLD. This three-dimensional globe shows eight of Earth's most threatened marine ecosystems in real time. Each pulsing ring is a region approaching ecological collapse. The brighter and faster the pulse, the closer it is to the point of no return.",
-    "The Critical Anomaly badge tracks the most endangered ecosystem on the planet right now — and counts exactly how many days remain before it crosses the threshold. When this number hits zero, recovery costs multiply by up to fourteen times.",
-    "These Live Data Feeds power every score you see. Ocean biometrics from Scripps Institution of Oceanography via CalCOFI sensors. GDELT global conflict data queried live from Snowflake. And Gemini AI for grounded, real-time news intelligence.",
-    "The Triage Queue is your operational command center. Every monitored region is ranked by urgency. ThresholdNet — our custom bidirectional LSTM neural network — scores each ecosystem from zero to ten using IPCC, NOAA, and EPA scientific thresholds. The most critical rise to the top.",
-    "Each region has a full intelligence brief. Live stress signals, dissolved oxygen depletion curves, sea surface temperature anomalies, a funding gap analysis, and branching intervention scenarios modeled from real historical cases. This is the data that drives the decision.",
-    "The Counterfactual Engine answers the hardest question in disaster response: what would it have cost if we had acted sooner? Drag the timeline scrubber to explore intervention windows. The cost divergence is dramatic — and it's always the same story.",
-    "The Funding Gap Radar exposes systemic market failures. Regions in the bottom-right quadrant — critical scores, almost no committed capital — are the blind spots where ecosystems collapse without headlines. This is where intervention matters most.",
-    "The Threshold Fund is where data becomes action. Select an active funding round, donate by card, and we write an immutable Solana blockchain record on your behalf. Publicly verifiable by anyone. No crypto wallet required. This is transparent climate finance.",
+    'Welcome to THRESHOLD. This three-dimensional globe shows eight threatened marine ecosystems, scored from public ocean data. Each pulsing ring is a monitored region; regions without measured data are shown as no data.',
+    'The Critical Anomaly badge shows the region with the highest current score and a projection of how many days remain before it reaches the threshold at its current trend.',
+    "These data feeds power every score you see: NOAA Coral Reef Watch for sea temperature and heat stress, Open-Meteo marine temperature, Mauna Loa CO2 from NOAA, GDELT news volume and tone, and ProPublica's nonprofit records to verify every charity.",
+    'The Triage Queue ranks every region with data by urgency. Scores use IPCC, NOAA and EPA thresholds, and each one shows how much of its inputs were measured. ThresholdNet, our neural network, runs only when all of its inputs are available.',
+    'Each region has a brief: stress signals, sea surface temperature and its anomaly, degree heating weeks, the global CO2 background, and the funding gap. Inputs no source measures for that region are shown as missing.',
+    'The Counterfactual Engine looks at real historical events and asks what acting sooner would have cost. Cost figures appear only where a sourced estimate exists.',
+    "The Funding Gap Radar compares each region's score with its funding and with real news attention measured by GDELT, to show where stressed ecosystems get the least notice.",
+    'The Threshold Fund is where data becomes action. Select an active funding round, donate by card, and we write a Solana devnet record on your behalf. Publicly verifiable by anyone. No crypto wallet required.',
 ]
 
 # In-memory audio cache keyed by step index (-1 = full narration)

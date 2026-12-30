@@ -1,22 +1,22 @@
-import { useMemo } from "react";
 import { useApiResource } from "./useApiResource";
+import { numOrNull } from "../utils/format";
 
-function normalizeRegion(region) {
+/**
+ * Region rows from /regions and /regions/{id}. Scores, gaps and drivers stay
+ * null when the backend has no measured data: never coerce them to 0 or text.
+ */
+export function normalizeRegion(region) {
   if (!region) return null;
-  const score = region.threshold_proximity_score ?? region.current_score ?? 0;
+  const score = numOrNull(region.threshold_proximity_score ?? region.current_score);
   return {
     ...region,
     id: region.id ?? region.region_id,
     current_score: score,
     threshold_proximity_score: score,
-    primary_threat: region.primary_threat ?? region.threat_type ?? "thermal",
-    threat_type: region.threat_type ?? region.primary_threat ?? "thermal",
-    primary_driver:
-      region.primary_driver ??
-      (region.sst_anomaly ? `SST Anomaly +${region.sst_anomaly}°C` : "Composite stress acceleration"),
-    committed_funding_usd:
-      region.committed_funding_usd ??
-      Math.max(0, (region.modeled_intervention_cost || 0) - (region.funding_gap || 0)),
+    primary_threat: region.primary_threat ?? region.threat_type ?? null,
+    threat_type: region.threat_type ?? region.primary_threat ?? null,
+    primary_driver: region.primary_driver ?? null,
+    committed_funding_usd: numOrNull(region.committed_funding_usd),
   };
 }
 

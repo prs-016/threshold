@@ -20,6 +20,8 @@ RUN pip install -r /app/backend/requirements.txt
 COPY backend/ /app/backend/
 COPY ml/models/ /app/ml/models/
 COPY ml/saved_models/ /app/ml/saved_models/
+# Real-data snapshot (loaded at startup when the database is empty).
+COPY data/ /app/data/
 
 # Run as an unprivileged user. The SQLite demo database is created inside
 # /app/backend at startup, so that folder must be writable by this user.

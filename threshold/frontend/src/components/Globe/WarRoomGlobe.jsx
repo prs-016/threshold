@@ -2,8 +2,57 @@ import React, { useEffect, useRef, useState, useMemo, useCallback } from "react"
 import { useNavigate } from "react-router-dom";
 import { useTsunamis } from "../../hooks";
 import { api } from "../../utils/api";
+import { isNum } from "../../utils/format";
 
 const BASE_LAND = "rgba(20, 189, 172, 0.15)";
+/** Regions with no measured data: neutral grey, never a severity colour. */
+export const NO_DATA_COLOR = "rgba(170, 178, 189, 0.85)";
+const noDataRingColor = (t) => `rgba(170, 178, 189, ${Math.max(0, 0.6 - t * 0.6)})`;
+
+/**
+ * Globe ring for each region with valid coordinates. A null score keeps its
+ * null (hasScore false) and is drawn grey with a "No data" label.
+ */
+export function buildRegionRings(regions) {
+  return (regions || [])
+    .filter((r) => isNum(r.lat) && isNum(r.lon))
+    .map((r) => {
+      const hasScore = isNum(r.threshold_proximity_score);
+      const score = hasScore ? Number(r.threshold_proximity_score) : null;
+      const isCritical = hasScore && score >= 7;
+      return {
+        ...r,
+        threshold_proximity_score: score,
+        hasScore,
+        lat: Number(r.lat),
+        lng: Number(r.lon),
+        label: hasScore ? r.name : `${r.name} · No data`,
+        maxR: hasScore ? Math.max(6, score * 2.4) : 4,
+        propagationSpeed: isCritical ? 4 : hasScore ? 1.5 : 0.8,
+        repeatPeriod: isCritical ? 350 : hasScore ? 1100 : 2200,
+        color: hasScore ? ringColorFn(score) : noDataRingColor,
+        isTsunami: false,
+      };
+    });
+}
+
+/** Labels: high-risk scored regions, plus every region with no data so it is never mistaken for "safe". */
+export function regionLabels(rings) {
+  return rings.filter((r) => !r.hasScore || r.threshold_proximity_score >= 5);
+}
+
+/** Arcs run from the highest scored region to the other scored ones; no-data regions get none. */
+export function regionArcs(rings) {
+  const scored = rings.filter((r) => r.hasScore).sort((a, b) => b.threshold_proximity_score - a.threshold_proximity_score);
+  const top = scored[0];
+  if (!top || scored.length < 2) return [];
+  return scored.slice(1).map((r) => ({
+    startLat: top.lat, startLng: top.lng,
+    endLat: r.lat, endLng: r.lng,
+    color: ["rgba(230,126,34,0.7)", "rgba(20,189,172,0.08)"],
+    stroke: 0.25 + r.threshold_proximity_score * 0.04,
+  }));
+}
 
 export default function WarRoomGlobe({ regions, onAssess }) {
   const globeRef     = useRef(null);
@@ -24,39 +73,22 @@ export default function WarRoomGlobe({ regions, onAssess }) {
   const dataRef = useRef({ regionRings: [], tsunamis: [], bioPoints: [] });
   const yearRef = useRef(null);
 
-  // ── Fetch CalCOFI / Scripps bio-stress overlay once ───────────────────────
+  // ── Fetch the latest-reading overlay (one point per region) once ──────────
   useEffect(() => {
     let active = true;
     api.getBioOverlay()
       .then(raw => {
         if (!active || !Array.isArray(raw)) return;
-        setBioPoints(raw.map(p => ({
-          ...p,
-          color: bioPointColor(p.chlorophyll_anomaly),
-          radius: Math.max(0.18, Math.min(0.7, 0.18 + Math.abs(p.chlorophyll_anomaly || 0) * 0.28)),
-        })));
+        setBioPoints(raw
+          .filter(p => isNum(p.lat) && isNum(p.lng))
+          .map(p => ({ ...p, lat: Number(p.lat), lng: Number(p.lng), color: bioPointColor(p), radius: bioPointRadius(p) })));
       })
       .catch(() => {});
     return () => { active = false; };
   }, []);
 
   // ── Ring data computation ─────────────────────────────────────────────────
-  const regionRings = useMemo(() => (regions || [])
-    .filter(r => Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lon)))
-    .map(r => {
-      const score      = r.threshold_proximity_score || 0;
-      const isCritical = score >= 7;
-      return {
-        ...r,
-        lat: Number(r.lat),
-        lng: Number(r.lon),
-        maxR: Math.max(6, score * 2.4),
-        propagationSpeed: isCritical ? 4 : 1.5,
-        repeatPeriod:     isCritical ? 350 : 1100,
-        color: ringColorFn(score),
-        isTsunami: false,
-      };
-    }), [regions]);
+  const regionRings = useMemo(() => buildRegionRings(regions), [regions]);
 
   const allTsunamiRings = useMemo(() => (tsunamis || [])
     .filter(t => t.lat != null && t.lng != null && t.year != null)
@@ -86,6 +118,10 @@ export default function WarRoomGlobe({ regions, onAssess }) {
     // Expand regions with score >= 4 into a cluster of 7 rings
     const clusterRings = [];
     rr.forEach(r => {
+      if (!r.hasScore) {
+        clusterRings.push({ ...r, color: noDataRingColor });
+        return;
+      }
       const hue = severityHue(r.threshold_proximity_score);
       const score = clampScore(r.threshold_proximity_score);
       clusterRings.push({ ...r, color: (t) => `hsla(${hue}, 100%, 50%, ${1 - t})` });
@@ -116,23 +152,10 @@ export default function WarRoomGlobe({ regions, onAssess }) {
 
     globe.pointsData(bp || []);
 
-    // Arcs: most critical → all others
-    const sorted = [...rr].sort(
-      (a, b) => (b.threshold_proximity_score || 0) - (a.threshold_proximity_score || 0)
-    );
-    const top = sorted[0];
-    const arcs = top && sorted.length > 1
-      ? sorted.slice(1).map(r => ({
-          startLat: top.lat, startLng: top.lng,
-          endLat: r.lat, endLng: r.lng,
-          color: ["rgba(230,126,34,0.7)", "rgba(20,189,172,0.08)"],
-          stroke: 0.25 + (r.threshold_proximity_score || 0) * 0.04,
-        }))
-      : [];
-    globe.arcsData(arcs);
+    globe.arcsData(regionArcs(rr));
 
-    // Labels only for high-risk regions
-    globe.labelsData(rr.filter(r => (r.threshold_proximity_score || 0) >= 5));
+    // Labels: high-risk regions and regions with no data
+    globe.labelsData(regionLabels(rr));
 
     // Paint land by distance-weighted severity of nearby regions
     globe.hexPolygonColor((d) => landColor(d, rr));
@@ -198,7 +221,7 @@ export default function WarRoomGlobe({ regions, onAssess }) {
         .ringMaxRadius("maxR")
         .ringPropagationSpeed("propagationSpeed")
         .ringRepeatPeriod("repeatPeriod")
-        // CalCOFI / Scripps bio-stress points
+        // Latest-reading points (one per region)
         .pointsData([])
         .pointLat("lat")
         .pointLng("lng")
@@ -209,9 +232,9 @@ export default function WarRoomGlobe({ regions, onAssess }) {
         // Labels
         .labelLat("lat")
         .labelLng("lng")
-        .labelText("name")
+        .labelText("label")
         .labelSize(0.5)
-        .labelColor(() => "rgba(255,255,255,0.9)")
+        .labelColor((d) => (d?.hasScore === false ? NO_DATA_COLOR : "rgba(255,255,255,0.9)"))
         .labelDotRadius(0)
         .labelResolution(2)
         .onLabelClick((label) => { if (label?.id) navigateRef.current?.(`/region/${label.id}`); })
@@ -317,12 +340,13 @@ export function landColor(feature, regionRings) {
 
   let maxEffectScore = 0;
   regionRings.forEach(r => {
+    if (!isNum(r.threshold_proximity_score)) return; // no data: no severity tint
     const dLat = r.lat - cLat;
     const dLng = r.lng - cLng;
     const dist = Math.sqrt(dLat * dLat + dLng * dLng);
     // Blend radius ~35 degrees (~3500 km); sqrt decay pushes the effect inland
     if (dist < 35) {
-      const effect = (r.threshold_proximity_score || 0) * Math.sqrt(1 - dist / 35);
+      const effect = Number(r.threshold_proximity_score) * Math.sqrt(1 - dist / 35);
       if (effect > maxEffectScore) maxEffectScore = effect;
     }
   });
@@ -334,17 +358,33 @@ export function landColor(feature, regionRings) {
 }
 
 /**
- * Map chlorophyll anomaly to a glowing point colour for the Scripps overlay.
- *   ≤ 0   : teal   — baseline / healthy
- *   0–0.6 : lime   — slight bloom
- *   0.6–1.4: yellow — moderate stress
- *   > 1.4  : orange-red — high phytoplankton anomaly / dead-zone risk
+ * Colour for one bio-overlay point (one per region, latest stored reading).
+ * Chlorophyll is not covered by the ingested sources, so it is usually null;
+ * then the SST anomaly drives the colour, and with neither the point is grey.
+ *   chlorophyll ≤ 0 / SST anomaly ≤ 0.5 °C : teal
+ *   chlorophyll ≤ 0.6 / SST ≤ 1 °C         : lime
+ *   chlorophyll ≤ 1.4 / SST ≤ 2 °C         : yellow
+ *   above                                  : orange-red
  */
-function bioPointColor(chlorA) {
-  chlorA = Number(chlorA) || 0;
-  if (chlorA <= 0)   return "rgba(20, 189, 172, 0.45)";
-  if (chlorA <= 0.6) return "rgba(110, 230, 80, 0.60)";
-  if (chlorA <= 1.4) return "rgba(255, 195, 40, 0.70)";
-  return "rgba(255, 90, 30, 0.80)";
+export function bioPointColor(point) {
+  const chl = point?.chlorophyll_anomaly;
+  const sst = point?.sst_anomaly;
+  let level;
+  if (isNum(chl)) {
+    const v = Number(chl);
+    level = v <= 0 ? 0 : v <= 0.6 ? 1 : v <= 1.4 ? 2 : 3;
+  } else if (isNum(sst)) {
+    const v = Number(sst);
+    level = v <= 0.5 ? 0 : v <= 1 ? 1 : v <= 2 ? 2 : 3;
+  } else {
+    return "rgba(170, 178, 189, 0.35)";
+  }
+  return ["rgba(20, 189, 172, 0.45)", "rgba(110, 230, 80, 0.60)", "rgba(255, 195, 40, 0.70)", "rgba(255, 90, 30, 0.80)"][level];
 }
 
+function bioPointRadius(point) {
+  const chl = point?.chlorophyll_anomaly;
+  const sst = point?.sst_anomaly;
+  const magnitude = isNum(chl) ? Math.abs(Number(chl)) * 0.28 : isNum(sst) ? Math.abs(Number(sst)) * 0.15 : 0;
+  return Math.max(0.18, Math.min(0.7, 0.18 + magnitude));
+}

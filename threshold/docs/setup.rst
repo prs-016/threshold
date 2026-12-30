@@ -6,7 +6,8 @@ Paths below are relative to the ``threshold/`` folder.
 Environment
 -----------
 
-Copy the template. Every value may stay empty, which runs the app in demo mode.
+Copy the template. Every value may stay empty: the app then shows only data
+it has fetched (or "No data"), takes demo pledges and mocks Solana writes.
 
 .. code-block:: bash
 

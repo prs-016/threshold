@@ -31,7 +31,8 @@ def get_cases(db: Session = Depends(get_db)) -> list[CounterfactualCaseSummary]:
     rows = db.execute(
         text(
             """
-            SELECT case_id, region_id, event_name, year_crossed, prevention_cost, recovery_cost, cost_multiplier
+            SELECT case_id, region_id, event_name, year_crossed, prevention_cost, recovery_cost, cost_multiplier,
+                   source_url
             FROM counterfactual_cases
             ORDER BY COALESCE(year_crossed, 0) DESC
             """
@@ -64,17 +65,12 @@ def get_case(case_id: str, db: Session = Depends(get_db)) -> CounterfactualCaseD
             year_crossed = None
     case["year_crossed"] = year_crossed
 
+    # Only dated, recorded events: no score or recovery date is invented.
     timeline = []
     if ew_date:
-        timeline.append({"date": ew_date, "event": "Critical Stress Signals Detected", "score": 5.5})
+        timeline.append({"date": ew_date, "event": "Early warning issued", "score": None})
     if tc_date:
-        timeline.append({"date": tc_date, "event": "System Threshold Crossed", "score": 8.0})
-    if year_crossed is not None:
-        timeline.append({
-            "date": f"{int(year_crossed) + 1}-01-15",
-            "event": "Recovery & Rebuilding Phase",
-            "score": 10.0,
-        })
+        timeline.append({"date": tc_date, "event": "Threshold crossed", "score": None})
     case["timeline"] = timeline
 
     return CounterfactualCaseDetail(**case)

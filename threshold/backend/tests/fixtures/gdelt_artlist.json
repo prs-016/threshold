@@ -1,0 +1,40 @@
+{
+ "articles": [
+  {
+   "url": "https://news.example.org/reef-heat-1",
+   "url_mobile": "",
+   "title": "Fixture headline one about reef heat stress",
+   "seendate": "20261127T101500Z",
+   "socialimage": "",
+   "domain": "news.example.org",
+   "language": "English",
+   "sourcecountry": "Australia"
+  },
+  {
+   "url": "https://news.example.org/reef-heat-2",
+   "url_mobile": "",
+   "title": "Fixture headline two",
+   "seendate": "20261126T081500Z",
+   "socialimage": "",
+   "domain": "news.example.org",
+   "language": "English",
+   "sourcecountry": "Australia"
+  },
+  {
+   "url": "https://news.example.org/reef-heat-3",
+   "url_mobile": "",
+   "title": "Fixture headline three",
+   "seendate": "20261125T120000Z",
+   "socialimage": "",
+   "domain": "news.example.org",
+   "language": "English",
+   "sourcecountry": "Australia"
+  },
+  {
+   "url": "javascript:alert(1)",
+   "title": "Dropped: not http(s)",
+   "seendate": "20261125T120000Z",
+   "domain": "x"
+  }
+ ]
+}

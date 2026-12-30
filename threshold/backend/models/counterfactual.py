@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ._types import DateStr, OptionalDateStr
 
@@ -9,7 +9,7 @@ from ._types import DateStr, OptionalDateStr
 class CounterfactualTimelinePoint(BaseModel):
     date: DateStr
     event: str
-    score: float
+    score: Optional[float] = None
 
 
 class CounterfactualCaseSummary(BaseModel):
@@ -17,9 +17,11 @@ class CounterfactualCaseSummary(BaseModel):
     region_id: str
     event_name: str
     year_crossed: Optional[int] = None
-    prevention_cost: float
-    recovery_cost: float
-    cost_multiplier: float
+    # null until a sourced figure (with source_url) is added
+    prevention_cost: Optional[float] = None
+    recovery_cost: Optional[float] = None
+    cost_multiplier: Optional[float] = None
+    source_url: Optional[str] = None
 
 
 class CounterfactualCaseDetail(CounterfactualCaseSummary):
@@ -32,9 +34,12 @@ class CounterfactualCaseDetail(CounterfactualCaseSummary):
 class CounterfactualEstimate(BaseModel):
     region_id: str
     region_name: str
-    prevention_cost_usd: float
-    recovery_cost_usd: float
-    cost_multiplier: float
-    optimal_intervention_type: str
-    prevention_breakdown: dict[str, float]
-    recovery_breakdown: dict[str, float]
+    available: bool = Field(description="false when no sourced case costs exist for this region")
+    note: Optional[str] = None
+    prevention_cost_usd: Optional[float] = None
+    recovery_cost_usd: Optional[float] = None
+    cost_multiplier: Optional[float] = None
+    optimal_intervention_type: Optional[str] = None
+    prevention_breakdown: dict[str, float] = {}
+    recovery_breakdown: dict[str, float] = {}
+    source_url: Optional[str] = None

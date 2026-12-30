@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowUpRight, Waves } from "lucide-react";
 
 import { useApiResource } from "../../hooks/useApiResource";
-import { formatMoney } from "../../utils/format";
+import { coverageLabel, formatMoney, formatPercent, formatScore, isNum, numOrNull } from "../../utils/format";
 
 function getThreatColor(threat) {
   if (threat === "thermal") {
@@ -18,16 +18,25 @@ function getThreatColor(threat) {
   return "#BDC3C7";
 }
 
+/** FundingGapItem row; missing scores and gaps stay null (never 0). */
 export function normalizeRow(row) {
   return {
     ...row,
     region_id: row.region_id ?? row.id,
-    threshold_score: Number(row.threshold_score ?? row.threshold_proximity_score ?? row.current_score ?? 0),
-    funding_gap: Number(row.funding_gap ?? 0),
-    coverage_ratio:
-      row.coverage_ratio ??
-      ((row.committed_funding_usd || 0) / Math.max((row.committed_funding_usd || 0) + (row.funding_gap || 0), 1)),
+    threshold_score: numOrNull(row.threshold_score ?? row.threshold_proximity_score ?? row.current_score),
+    funding_gap: numOrNull(row.funding_gap),
+    coverage_ratio: numOrNull(row.coverage_ratio),
   };
+}
+
+/** Split rows into points we can plot and rows skipped for missing score or gap. */
+export function splitPlottable(rows) {
+  const plotted = [];
+  const skipped = [];
+  for (const row of rows) {
+    (isNum(row.threshold_score) && isNum(row.funding_gap) ? plotted : skipped).push(row);
+  }
+  return { plotted, skipped };
 }
 
 /**
@@ -53,11 +62,12 @@ export default function FundingGapRadar({
   const isLoading = injected ? loading : state.loading;
   const modeLabel = injected ? source ?? "Live API" : state.isFallback ? "Fallback" : "Live API";
 
-  const points = useMemo(() => (data ?? state.data ?? []).map(normalizeRow), [data, state.data]);
+  const allRows = useMemo(() => (data ?? state.data ?? []).map(normalizeRow), [data, state.data]);
+  const { plotted: points, skipped } = useMemo(() => splitPlottable(allRows), [allRows]);
   const width = 880;
   const height = 580;
   const padding = 80;
-  const maxGap = Math.max(...points.map((item) => item.funding_gap || 0), 12000000);
+  const maxGap = Math.max(...points.map((item) => item.funding_gap), 1_000_000);
   const hovered = points.find((item) => item.region_id === hoveredId) ?? points[0];
 
   function xScale(value) {
@@ -68,8 +78,9 @@ export default function FundingGapRadar({
     return height - padding - (value / maxGap) * (height - padding * 2);
   }
 
+  // Population is often unknown: those bubbles get one fixed size.
   function radius(value) {
-    return 14 + Math.sqrt((value || 1000000) / 1000000) * 4.5;
+    return isNum(value) && Number(value) > 0 ? 14 + Math.sqrt(Number(value) / 1000000) * 4.5 : 16;
   }
 
   function handleSelect(regionId) {
@@ -151,7 +162,7 @@ export default function FundingGapRadar({
 
             {points.length === 0 && (
               <text x={width / 2} y={height / 2} fill="#BDC3C7" fontSize="16" textAnchor="middle">
-                {isLoading ? "Loading regions…" : "No funding-gap data yet"}
+                {isLoading ? "Loading regions…" : allRows.length ? "No region has both a score and a funding gap yet" : "No funding-gap data yet"}
               </text>
             )}
 
@@ -184,6 +195,12 @@ export default function FundingGapRadar({
               </g>
             ))}
           </svg>
+          {skipped.length > 0 && (
+            <p className="px-2 pb-1 text-xs text-grey-mid" data-testid="radar-skipped">
+              {skipped.length} {skipped.length === 1 ? "region" : "regions"} not plotted (no data):{" "}
+              {skipped.map((r) => r.name).join(", ")}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-col gap-4">
@@ -191,21 +208,24 @@ export default function FundingGapRadar({
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-xs uppercase tracking-[0.25em] text-red-200">Priority Focus</div>
-                <div className="mt-1 text-xl font-semibold text-white">{hovered?.name}</div>
+                <div className="mt-1 text-xl font-semibold text-white">{hovered?.name ?? "—"}</div>
               </div>
               <Waves className="h-5 w-5 text-orange" />
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
               <div className="rounded-2xl border border-white/10 bg-black/15 p-3">
                 <div className="text-grey-mid">Severity</div>
-                <div className="mt-1 font-mono text-2xl text-white">{hovered ? hovered.threshold_score.toFixed(1) : "—"}</div>
+                <div className="mt-1 font-mono text-2xl text-white">{hovered ? formatScore(hovered.threshold_score) : "—"}</div>
               </div>
               <div className="rounded-2xl border border-white/10 bg-black/15 p-3">
                 <div className="text-grey-mid">Coverage</div>
-                <div className="mt-1 font-mono text-2xl text-white">{Math.round((hovered?.coverage_ratio || 0) * 100)}%</div>
+                <div className="mt-1 font-mono text-2xl text-white">{formatPercent(hovered?.coverage_ratio)}</div>
               </div>
             </div>
-            <p className="mt-4 text-sm text-grey-light/90">{hovered?.primary_driver}</p>
+            <p className="mt-4 text-sm text-grey-light/90">{hovered?.primary_driver ?? (hovered ? "No measured driver yet." : "")}</p>
+            {hovered && coverageLabel(hovered.data_coverage) && (
+              <p className="mt-1 text-xs text-grey-mid">{coverageLabel(hovered.data_coverage)}</p>
+            )}
             <button
               type="button"
               onClick={() => hovered && handleSelect(hovered.region_id)}

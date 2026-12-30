@@ -9,10 +9,15 @@ PIN_COLORS = {
 
 
 def infer_disaster(weather: dict) -> dict:
-    r = weather.get("rainfall_mm_last_48h", 0.0)
-    sm = weather.get("soil_moisture_pct", 0.5)   # 0-1
-    w = weather.get("wind_speed_gust_ms", 0.0)    # m/s
-    t = weather.get("temperature_c", 20.0)
+    # Missing readings fall back to neutral values so they never trigger an alert.
+    def _val(key, neutral):
+        v = weather.get(key)
+        return neutral if v is None else v
+
+    r = _val("rainfall_mm_last_48h", 0.0)
+    sm = _val("soil_moisture_pct", 0.5)   # 0-1
+    w = _val("wind_speed_gust_ms", 0.0)    # m/s
+    t = _val("temperature_c", 20.0)
     w_kmh = w * 3.6
 
     factors: list[str] = []

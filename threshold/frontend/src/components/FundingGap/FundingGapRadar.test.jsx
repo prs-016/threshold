@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import FundingGapRadar from "./FundingGapRadar";
+import FundingGapRadar, { normalizeRow, splitPlottable } from "./FundingGapRadar";
 import { fundingGap } from "../../test/fixtures";
 
 describe("FundingGapRadar", () => {
@@ -30,5 +30,23 @@ describe("FundingGapRadar", () => {
       </MemoryRouter>
     );
     expect(screen.getByText("No funding-gap data yet")).toBeInTheDocument();
+  });
+
+  it("skips regions with a null score and says how many were skipped", () => {
+    const { container } = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <FundingGapRadar data={fundingGap} />
+      </MemoryRouter>
+    );
+    expect(screen.getByTestId("radar-skipped")).toHaveTextContent("1 region not plotted (no data): Baltic Sea");
+    expect(container.querySelectorAll("circle")).toHaveLength(2);
+    expect(container.textContent).not.toMatch(/NaN|undefined/);
+  });
+
+  it("normalizeRow keeps missing values null instead of 0", () => {
+    const row = normalizeRow({ region_id: "x", name: "X", threshold_score: null, funding_gap: null, coverage_ratio: 0 });
+    expect(row.threshold_score).toBeNull();
+    expect(row.funding_gap).toBeNull();
+    expect(splitPlottable([row]).skipped).toHaveLength(1);
   });
 });

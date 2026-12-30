@@ -1,16 +1,32 @@
 import React, { useEffect, useMemo, useState } from "react";
 import useCounterfactual from "../../hooks/useCounterfactual";
-import { formatMoney } from "../../utils/format";
+import { formatMoney, formatMultiplier, isNum, safeHttpUrl } from "../../utils/format";
+import SourceLink from "../shared/SourceLink";
 import TimelineScrubber from "./TimelineScrubber";
 
+/** Prevention/recovery figures, or nulls when nothing is sourced (never 0). */
+export function caseCosts(activeCase, estimate) {
+  const estOk = estimate && estimate.available !== false;
+  const prevention = activeCase?.prevention_cost_usd ?? (estOk ? estimate.prevention_cost_usd : null) ?? null;
+  const recovery = activeCase?.recovery_cost_usd ?? (estOk ? estimate.recovery_cost_usd : null) ?? null;
+  const multiplier = activeCase?.cost_multiplier ?? (estOk ? estimate.cost_multiplier : null) ?? null;
+  return {
+    prevention: isNum(prevention) ? Number(prevention) : null,
+    recovery: isNum(recovery) ? Number(recovery) : null,
+    multiplier: isNum(multiplier) ? Number(multiplier) : null,
+    sourceUrl: activeCase?.source_url ?? (estOk ? estimate.source_url : null) ?? null,
+  };
+}
+
 function DataSourceCell({ value }) {
-  if (!value) return null;
+  if (!value) return <div className="mt-2 text-sm text-grey-mid">—</div>;
   // Split on the first URL (http/https) found in the string
   const urlMatch = value.match(/(https?:\/\/\S+)/);
   if (!urlMatch) {
     return <div className="mt-2 text-sm text-white leading-snug">{value}</div>;
   }
-  const url = urlMatch[1];
+  const url = safeHttpUrl(urlMatch[1]);
+  if (!url) return <div className="mt-2 text-sm text-white leading-snug">{value}</div>;
   const label = value.slice(0, value.indexOf(url)).replace(/:?\s*$/, "").trim();
   return (
     <div className="mt-2 space-y-1.5">
@@ -54,6 +70,8 @@ export default function CounterfactualEngine({
   }, [activeCaseId, availableCases, selectedCase, state.selectedCase]);
 
   const liveEstimate = estimate ?? state.estimate;
+  const costs = caseCosts(activeCase, liveEstimate);
+  const costsSourced = costs.prevention != null || costs.recovery != null;
 
   return (
     <div className="space-y-6">
@@ -68,11 +86,15 @@ export default function CounterfactualEngine({
           </div>
           <div className="rounded-[24px] border border-white/10 bg-black/20 px-5 py-4 text-right">
             <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">{state.source}</div>
-            <div className="mt-1 font-mono text-4xl text-white">{liveEstimate?.cost_multiplier ?? activeCase?.cost_multiplier ?? "—"}x</div>
+            <div className="mt-1 font-mono text-4xl text-white">{formatMultiplier(costs.multiplier)}</div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-grey-mid">Cost multiplier</div>
           </div>
         </div>
 
         <div className="mt-6 flex flex-wrap gap-3">
+          {availableCases.length === 0 && !state.loading && (
+            <p className="text-sm text-grey-mid">No historical cases are on file yet.</p>
+          )}
           {availableCases.map((item) => (
             <button
               key={item.case_id}
@@ -88,17 +110,31 @@ export default function CounterfactualEngine({
         </div>
       </section>
 
-      <TimelineScrubber caseStudy={activeCase} />
+      <TimelineScrubber caseStudy={activeCase} costs={costs} />
 
       <section className="grid gap-4 lg:grid-cols-4">
-        <div className="rounded-[24px] border border-grey-dark/70 bg-white/[0.03] p-5">
-          <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">Prevention cost</div>
-          <div className="mt-2 font-mono text-3xl text-white">{formatMoney(activeCase?.prevention_cost_usd ?? liveEstimate?.prevention_cost_usd ?? 0)}</div>
-        </div>
-        <div className="rounded-[24px] border border-grey-dark/70 bg-white/[0.03] p-5">
-          <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">Recovery cost</div>
-          <div className="mt-2 font-mono text-3xl text-white">{formatMoney(activeCase?.recovery_cost_usd ?? liveEstimate?.recovery_cost_usd ?? 0)}</div>
-        </div>
+        {costsSourced ? (
+          <>
+            <div className="rounded-[24px] border border-grey-dark/70 bg-white/[0.03] p-5">
+              <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">Prevention cost</div>
+              <div className="mt-2 font-mono text-3xl text-white">{formatMoney(costs.prevention)}</div>
+            </div>
+            <div className="rounded-[24px] border border-grey-dark/70 bg-white/[0.03] p-5">
+              <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">Recovery cost</div>
+              <div className="mt-2 font-mono text-3xl text-white">{formatMoney(costs.recovery)}</div>
+              <SourceLink url={costs.sourceUrl} className="mt-2" />
+            </div>
+          </>
+        ) : (
+          <div className="rounded-[24px] border border-grey-dark/70 bg-white/[0.03] p-5 lg:col-span-2" data-testid="case-costs-unsourced">
+            <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">Prevention vs recovery cost</div>
+            <div className="mt-2 text-lg text-white">Cost estimates not sourced yet</div>
+            {liveEstimate?.available === false && liveEstimate?.note && (
+              <p className="mt-1 text-xs text-grey-mid">{liveEstimate.note}</p>
+            )}
+            <SourceLink url={costs.sourceUrl} className="mt-2" />
+          </div>
+        )}
         <div className="rounded-[24px] border border-grey-dark/70 bg-white/[0.03] p-5">
           <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">Crossed</div>
           <div className="mt-2 text-2xl text-white">{activeCase?.threshold_crossed_date ?? activeCase?.year_crossed ?? "—"}</div>

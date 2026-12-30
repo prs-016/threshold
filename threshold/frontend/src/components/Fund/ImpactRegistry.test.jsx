@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
 import ImpactRegistry from "./ImpactRegistry";
-import { SIG, transactions } from "../../test/fixtures";
+import { SIG, charities, transactions } from "../../test/fixtures";
 
 describe("ImpactRegistry", () => {
   it("renders FundTransaction rows using tx_hash and amount_usdc with stable keys", () => {
@@ -30,6 +30,26 @@ describe("ImpactRegistry", () => {
 
     const keyWarnings = errorSpy.mock.calls.filter((args) => String(args[0]).includes("unique \"key\""));
     expect(keyWarnings).toHaveLength(0);
+  });
+
+  it("shows 'Cost estimates not sourced yet' for null costs, links source_url and verified charities", () => {
+    render(
+      <ImpactRegistry
+        impact={[
+          { case_id: "c1", event_name: "Sourced", prevention_cost: 4e7, recovery_cost: 6e8, cost_multiplier: 15, source_url: "https://www.example.org/r" },
+          { case_id: "c2", event_name: "Unsourced", prevention_cost: null, recovery_cost: null, cost_multiplier: null, source_url: null },
+        ]}
+        charities={charities}
+      />
+    );
+    expect(screen.getByText("Cost estimates not sourced yet")).toBeInTheDocument();
+    expect(screen.getByTestId("source-link")).toHaveAttribute("href", "https://www.example.org/r");
+    expect(screen.queryByText(/\$0/)).toBeNull();
+    expect(screen.getByRole("link", { name: /Verified via ProPublica/ })).toHaveAttribute(
+      "href",
+      "https://projects.propublica.org/nonprofits/organizations/530242652"
+    );
+    expect(screen.getByText("Arlington, VA")).toBeInTheDocument();
   });
 
   it("shows empty states", () => {

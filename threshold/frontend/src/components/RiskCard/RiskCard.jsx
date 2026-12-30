@@ -1,10 +1,34 @@
 import { X } from "lucide-react";
+import { Link } from "react-router-dom";
 import RiskCardSkeleton from "./RiskCardSkeleton";
+import { coverageLabel, formatDate, formatScore, isNum, safeHttpUrl } from "../../utils/format";
+
+const NEAREST_MAX_KM = 1500;
+
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLon = (lon2 - lon1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/** Closest monitored region within 1,500 km of the clicked point, or null. */
+export function nearestRegion(regions, lat, lon, maxKm = NEAREST_MAX_KM) {
+  if (!isNum(lat) || !isNum(lon)) return null;
+  let best = null;
+  for (const r of regions || []) {
+    if (!isNum(r.lat) || !isNum(r.lon)) continue;
+    const km = haversineKm(Number(lat), Number(lon), Number(r.lat), Number(r.lon));
+    if (km <= maxKm && (!best || km < best.km)) best = { region: r, km };
+  }
+  return best;
+}
 
 const RISK_LABELS = { low: "LOW", medium: "MEDIUM", high: "HIGH", critical: "CRITICAL" };
 const DISASTER_ICONS = { flood: "🌊", wildfire: "🔥", drought: "☀️", storm: "⛈️", marine: "🐋", none: "🌍" };
 
-export default function RiskCard({ quick, enrich, loadingQuick, loadingEnrich, onClose }) {
+export default function RiskCard({ quick, enrich, loadingQuick, loadingEnrich, onClose, regions = [] }) {
   if (loadingQuick) {
     return (
       <div className="w-80 bg-black/85 border border-grey-dark rounded-2xl backdrop-blur-xl p-5 shadow-2xl">
@@ -26,6 +50,7 @@ export default function RiskCard({ quick, enrich, loadingQuick, loadingEnrich, o
   const { region_name, country, weather, disaster } = quick;
   const riskColor = disaster.pin_color;
   const icon = DISASTER_ICONS[disaster.disaster_type] || "🌍";
+  const nearest = nearestRegion(regions, quick.lat, quick.lon);
 
   return (
     <div
@@ -75,6 +100,25 @@ export default function RiskCard({ quick, enrich, loadingQuick, loadingEnrich, o
         </div>
       )}
 
+      <div className="mb-4 rounded-lg border border-grey-dark/60 bg-black/30 px-3 py-2 text-[11px] text-grey-mid" data-testid="risk-card-sources">
+        <div>
+          Weather: <span className="text-grey-light">Open-Meteo forecast API</span>, fetched just now
+        </div>
+        {nearest ? (
+          <div className="mt-1" data-testid="risk-card-nearest">
+            Nearest monitored region:{" "}
+            <Link to={`/region/${nearest.region.id}`} className="text-teal-light hover:text-white">
+              {nearest.region.name}
+            </Link>{" "}
+            ({Math.round(nearest.km).toLocaleString("en-US")} km) · score {formatScore(nearest.region.threshold_proximity_score)}
+            {coverageLabel(nearest.region.data_coverage) && <> · {coverageLabel(nearest.region.data_coverage)}</>}
+            {nearest.region.data_as_of && <> · Data as of {formatDate(nearest.region.data_as_of)}</>}
+          </div>
+        ) : (
+          <div className="mt-1">No monitored region within {NEAREST_MAX_KM.toLocaleString("en-US")} km.</div>
+        )}
+      </div>
+
       <hr className="border-grey-dark mb-4" />
 
       {/* Headlines */}
@@ -88,7 +132,7 @@ export default function RiskCard({ quick, enrich, loadingQuick, loadingEnrich, o
               {enrich.headlines.slice(0, 4).map((h, i) => (
                 <li key={i}>
                   <a
-                    href={h.url}
+                    href={safeHttpUrl(h.url) ?? undefined}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-xs text-teal-light hover:text-white transition-colors leading-tight block"
@@ -116,7 +160,7 @@ export default function RiskCard({ quick, enrich, loadingQuick, loadingEnrich, o
             {enrich.charities.slice(0, 6).map((c, i) => (
               <a
                 key={i}
-                href={c.url || "#"}
+                href={safeHttpUrl(c.url) ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-xs px-2 py-1 rounded border border-teal/40 text-teal-light hover:bg-teal/10 transition-colors truncate max-w-[130px]"

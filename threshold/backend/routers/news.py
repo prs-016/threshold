@@ -15,7 +15,7 @@ router = APIRouter()
 @router.get(
     "/attention-gap",
     response_model=list[dict],
-    summary="Get attention gap rankings",
+    summary="Attention gap: threshold score minus real GDELT news attention (0-10, log scale)",
 )
 def get_attention_gap(db: Session = Depends(get_db)) -> list[dict]:
     rows = db.execute(
@@ -26,10 +26,15 @@ def get_attention_gap(db: Session = Depends(get_db)) -> list[dict]:
                 r.name,
                 ma.severity_score,
                 ma.normalized_attention_score,
-                ma.attention_gap
+                ma.attention_gap,
+                ma.article_count,
+                ma.avg_tone,
+                ma.window_days,
+                ma.source,
+                ma.fetched_at
             FROM media_attention ma
             JOIN regions r ON r.id = ma.region_id
-            ORDER BY ma.attention_gap DESC
+            ORDER BY (ma.attention_gap IS NULL), ma.attention_gap DESC, ma.normalized_attention_score ASC
             """
         )
     ).fetchall()
@@ -59,7 +64,7 @@ async def get_news(
     if source and source.lower() != "all":
         query += " AND source_type = :source"
         params["source"] = source.lower()
-    query += " ORDER BY urgency_score DESC, date DESC LIMIT :limit"
+    query += " ORDER BY date DESC, (urgency_score IS NULL), urgency_score DESC LIMIT :limit"
     params["limit"] = limit
 
     rows = db.execute(text(query), params).fetchall()

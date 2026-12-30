@@ -38,7 +38,8 @@ def get_triage_queue(
     query = """
         SELECT
             id, name, current_score, days_to_threshold, funding_gap,
-            primary_threat AS threat_type, population_affected, primary_driver
+            primary_threat AS threat_type, population_affected, primary_driver,
+            alert_level, data_coverage
         FROM regions
         WHERE 1=1
     """
@@ -52,13 +53,17 @@ def get_triage_queue(
     if max_days is not None:
         query += " AND days_to_threshold <= :max_days"
         params["max_days"] = max_days
-    query += f" ORDER BY {order_column} {order_direction}, current_score DESC LIMIT 50"
+    # Regions without data (NULL) sort last in either direction.
+    query += (
+        f" ORDER BY ({order_column} IS NULL), {order_column} {order_direction},"
+        " (current_score IS NULL), current_score DESC LIMIT 50"
+    )
 
     rows = db.execute(text(query), params).fetchall()
     result = []
     for row in rows:
         d = dict(row._mapping)
-        pop = d.get("population_affected") or 1
-        d["impact_value"] = round(d["funding_gap"] / max(pop, 1), 4)
+        pop, gap = d.get("population_affected"), d.get("funding_gap")
+        d["impact_value"] = round(gap / pop, 4) if (pop and gap is not None) else None
         result.append(TriageItem(**d))
     return result

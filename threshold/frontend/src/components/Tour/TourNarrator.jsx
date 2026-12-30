@@ -16,7 +16,7 @@ const STEPS = [
     indicator: null,
     card: "center",
     description:
-      "This 3D globe shows eight of Earth's most threatened marine ecosystems in real time. Each pulsing ring is a region approaching ecological collapse — color shifts from teal to red as crisis deepens.",
+      "This 3D globe shows eight threatened marine ecosystems, scored from public ocean data. Ring colour shifts from teal to red as the score rises; regions without measured data are drawn in grey and labelled No data.",
   },
   {
     route: "/",
@@ -26,17 +26,17 @@ const STEPS = [
     indicator: { top: "88px", right: "28px" },
     card: "left",
     description:
-      "Tracks the most endangered ecosystem globally. The T-minus counter counts down to the point of no return — when recovery costs multiply by up to 14×.",
+      "Shows the region with the highest current score and, where the trend allows a projection, how many days remain before it reaches the threshold.",
   },
   {
     route: "/",
-    title: "Live Data Feeds",
+    title: "Data Sources",
     subtitle: "Step 3 — Home",
     emoji: "📡",
     indicator: { bottom: "38px", left: "28px" },
     card: "right",
     description:
-      "Every score is powered by real data: CalCOFI ocean sensors from Scripps Institution of Oceanography, GDELT conflict events from Snowflake, and Gemini AI for grounded news.",
+      "Every score comes from public data: NOAA Coral Reef Watch for sea temperature and heat stress, Open-Meteo marine temperature, Mauna Loa CO₂ from NOAA, GDELT news volume and tone, and ProPublica's nonprofit records. The Sources page links to each one.",
   },
   {
     route: "/triage",
@@ -46,7 +46,7 @@ const STEPS = [
     indicator: { top: "160px", left: "50%", transform: "translateX(-50%)" },
     card: "center",
     description:
-      "Every monitored region ranked by urgency. ThresholdNet — our bidirectional LSTM neural network — scores each ecosystem 0–10 against IPCC, NOAA, and EPA thresholds. Most critical regions rise to the top.",
+      "Every region with data, ranked by urgency. Scores use IPCC, NOAA and EPA thresholds and show how much of their inputs were measured; ThresholdNet runs only when all of its inputs are available. Regions with no data sit at the bottom.",
   },
   {
     route: "/region/great_barrier_reef",
@@ -56,7 +56,7 @@ const STEPS = [
     indicator: null,
     card: "center",
     description:
-      "Full intelligence dossier per ecosystem: live stress signals, dissolved oxygen curves, sea temperature anomalies, funding gap analysis, and branching intervention scenarios modeled from historical cases.",
+      "One brief per ecosystem: stress signals, sea surface temperature and its anomaly, degree heating weeks, the global CO₂ background and the funding gap, with data coverage and the date of the latest reading. Unmeasured inputs are shown as missing.",
   },
   {
     route: "/counterfactual",
@@ -66,7 +66,7 @@ const STEPS = [
     indicator: { top: "50%", left: "50%", transform: "translate(-50%,-50%)" },
     card: "bottom",
     description:
-      "What would it have cost if we acted sooner? Drag the timeline scrubber to explore intervention windows. The cost divergence is dramatic — and it's always the same story.",
+      "What would acting sooner have cost? Real historical events with their early-warning and crossing dates. Cost figures appear only where a sourced estimate exists.",
   },
   {
     route: "/funding-gap",
@@ -76,7 +76,7 @@ const STEPS = [
     indicator: { top: "50%", left: "50%", transform: "translate(-50%,-50%)" },
     card: "bottom",
     description:
-      "Regions in the top-right quadrant have critical scores and the largest unfunded gaps. These are the blind spots where ecosystems collapse without headlines.",
+      "Regions in the top-right quadrant pair high scores with the largest unfunded gaps. Regions without a score are listed below the chart rather than plotted.",
   },
   {
     route: "/fund",
@@ -86,7 +86,7 @@ const STEPS = [
     indicator: { top: "160px", left: "50%", transform: "translateX(-50%)" },
     card: "center",
     description:
-      "Donate by card — we write an immutable Solana blockchain record on your behalf. Publicly verifiable by anyone. No crypto wallet required. This is transparent climate finance.",
+      "Pick an active funding round and donate by card; a Solana devnet record is written on your behalf, publicly verifiable by anyone, with no crypto wallet required.",
   },
 ];
 

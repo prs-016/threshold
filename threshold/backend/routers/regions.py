@@ -12,92 +12,88 @@ from services.ml_service import model_registry
 router = APIRouter()
 
 
+_SUMMARY_COLUMNS = """
+    id, name, lat, lon, current_score, days_to_threshold, funding_gap, primary_threat, alert_level,
+    population_affected, primary_driver, data_coverage, data_as_of
+"""
+
+
+def _summary_fields(row) -> dict:
+    m = row._mapping
+    return {
+        "id": m["id"],
+        "name": m["name"],
+        "lat": m["lat"],
+        "lon": m["lon"],
+        "threshold_proximity_score": m["current_score"],
+        "days_to_threshold": m["days_to_threshold"],
+        "funding_gap": m["funding_gap"],
+        "primary_threat": m["primary_threat"],
+        "alert_level": m["alert_level"],
+        "population_affected": m["population_affected"],
+        "primary_driver": m["primary_driver"],
+        "data_coverage": m["data_coverage"],
+        "data_as_of": m["data_as_of"],
+    }
+
+
 @router.get("/", response_model=list[RegionSummary], include_in_schema=False)
 @router.get(
     "",
     response_model=list[RegionSummary],
-    summary="List regions",
+    summary="List regions (scores are null until measured data exists)",
 )
 def get_all_regions(db: Session = Depends(get_db)) -> list[RegionSummary]:
     rows = db.execute(
         text(
-            """
-            SELECT id, name, lat, lon, current_score, days_to_threshold, funding_gap,
-                   primary_threat, alert_level, population_affected, primary_driver
+            f"""
+            SELECT {_SUMMARY_COLUMNS}
             FROM regions
-            ORDER BY current_score DESC, days_to_threshold ASC
+            ORDER BY (current_score IS NULL), current_score DESC, (days_to_threshold IS NULL), days_to_threshold ASC, name
             """
         )
     ).fetchall()
-    return [
-        RegionSummary(
-            id=row.id,
-            name=row.name,
-            lat=row.lat,
-            lon=row.lon,
-            threshold_proximity_score=row.current_score,
-            days_to_threshold=row.days_to_threshold,
-            funding_gap=row.funding_gap,
-            primary_threat=row.primary_threat,
-            alert_level=row.alert_level,
-            population_affected=row.population_affected,
-            primary_driver=row.primary_driver,
-        )
-        for row in rows
-    ]
+    return [RegionSummary(**_summary_fields(row)) for row in rows]
 
 
 @router.get(
     "/bio-overlay",
-    summary="CalCOFI biological stress points for globe overlay",
+    summary="Latest measured ocean readings per region for the globe overlay",
 )
 def get_bio_overlay(db: Session = Depends(get_db)):
-    """
-    Returns per-region ocean bio-stress readings as geographic point clusters
-    derived from CalCOFI (Scripps IOC) sensor data. Used to render the
-    chlorophyll / dissolved-oxygen stress layer on the 3-D globe.
-    """
-    import math
+    """One point per region at its centre with the latest stored readings.
 
+    Values are null where no source measures them (dissolved oxygen and
+    chlorophyll are not covered by the ingested sources). Regions with no
+    feature rows are left out.
+    """
     rows = db.execute(
         text("""
-            SELECT r.id, r.name, r.lat, r.lon,
-                   rf.chlorophyll_anomaly, rf.o2_current, rf.sst_anomaly
+            SELECT r.id, r.name, r.lat, r.lon, rf.date, rf.chlorophyll_anomaly, rf.o2_current,
+                   rf.sst_anomaly, rf.sst_c, rf.dhw_current
             FROM regions r
             JOIN region_features rf ON rf.region_id = r.id
             WHERE rf.date = (
                 SELECT MAX(rf2.date) FROM region_features rf2 WHERE rf2.region_id = r.id
             )
+            ORDER BY r.id
         """)
     ).fetchall()
-
-    # Spread each region centre into a cluster of CalCOFI-style measurement points
-    offsets = [
-        (0, 0), (0.6, 0.6), (-0.6, 0.6), (0.6, -0.6), (-0.6, -0.6),
-        (1.1, 0), (0, 1.1), (-1.1, 0), (0, -1.1),
+    return [
+        {
+            "lat": float(m["lat"]),
+            "lng": float(m["lon"]),
+            "date": str(m["date"]),
+            "chlorophyll_anomaly": m["chlorophyll_anomaly"],
+            "o2_current": m["o2_current"],
+            "sst_anomaly": m["sst_anomaly"],
+            "sst_c": m["sst_c"],
+            "dhw_current": m["dhw_current"],
+            "region_id": m["id"],
+            "region_name": m["name"],
+        }
+        for m in (row._mapping for row in rows)
     ]
-    points = []
-    for row in rows:
-        m = row._mapping
-        lat = float(m["lat"])
-        lon = float(m["lon"])
-        lng_scale = math.cos(lat * math.pi / 180) or 1.0
-        chlora = float(m["chlorophyll_anomaly"] or 0.0)
-        o2 = float(m["o2_current"] or 5.0)
-        sst = float(m["sst_anomaly"] or 0.0)
-        for i, (dlat, dlng_raw) in enumerate(offsets):
-            jitter_lat = ((i * 0.17) % 0.25) - 0.12
-            jitter_lng = ((i * 0.23) % 0.25) - 0.12
-            points.append({
-                "lat": round(lat + dlat + jitter_lat, 4),
-                "lng": round(lon + dlng_raw / lng_scale + jitter_lng, 4),
-                "chlorophyll_anomaly": round(chlora, 3),
-                "o2_current": round(o2, 3),
-                "sst_anomaly": round(sst, 3),
-                "region_id": m["id"],
-                "region_name": m["name"],
-            })
-    return points
 
 
 @router.get(
@@ -107,7 +103,7 @@ def get_bio_overlay(db: Session = Depends(get_db)):
 )
 def get_region(region_id: str, db: Session = Depends(get_db)) -> RegionDetail:
     region = db.execute(
-        text("SELECT * FROM regions WHERE id = :region_id"),
+        text(f"SELECT {_SUMMARY_COLUMNS}, trend_summary FROM regions WHERE id = :region_id"),
         {"region_id": region_id},
     ).fetchone()
     if region is None:
@@ -116,8 +112,9 @@ def get_region(region_id: str, db: Session = Depends(get_db)) -> RegionDetail:
     latest_feature = db.execute(
         text(
             """
-            SELECT sst_anomaly, o2_current, chlorophyll_anomaly, active_situation_reports,
-                   co2_regional_ppm, dhw_current, bleaching_alert_level, nitrate_anomaly
+            SELECT sst_c, sst_anomaly, o2_current, chlorophyll_anomaly, active_situation_reports,
+                   co2_regional_ppm, dhw_current, bleaching_alert_level, nitrate_anomaly, hotspot,
+                   conflict_index, source, fetched_at
             FROM region_features
             WHERE region_id = :region_id
             ORDER BY date DESC
@@ -126,31 +123,23 @@ def get_region(region_id: str, db: Session = Depends(get_db)) -> RegionDetail:
         ),
         {"region_id": region_id},
     ).fetchone()
-    if latest_feature is None:
-        raise HTTPException(status_code=404, detail="Region features not found")
-
-    f = latest_feature._mapping
+    f = dict(latest_feature._mapping) if latest_feature is not None else {}
     return RegionDetail(
-        id=region.id,
-        name=region.name,
-        lat=region.lat,
-        lon=region.lon,
-        threshold_proximity_score=region.current_score,
-        days_to_threshold=region.days_to_threshold,
-        funding_gap=region.funding_gap,
-        primary_threat=region.primary_threat,
-        alert_level=region.alert_level,
-        population_affected=region.population_affected,
-        primary_driver=region.primary_driver,
-        trend_summary=region.trend_summary,
-        latest_sst_anomaly=f["sst_anomaly"],
-        latest_o2_current=f["o2_current"],
-        latest_chlorophyll_anomaly=f["chlorophyll_anomaly"],
-        active_situation_reports=f["active_situation_reports"],
+        **_summary_fields(region),
+        trend_summary=region._mapping["trend_summary"],
+        latest_sst_c=f.get("sst_c"),
+        latest_sst_anomaly=f.get("sst_anomaly"),
+        latest_o2_current=f.get("o2_current"),
+        latest_chlorophyll_anomaly=f.get("chlorophyll_anomaly"),
+        active_situation_reports=f.get("active_situation_reports"),
         latest_co2_ppm=f.get("co2_regional_ppm"),
         latest_dhw=f.get("dhw_current"),
         latest_bleaching_alert=f.get("bleaching_alert_level"),
         latest_nitrate_anomaly=f.get("nitrate_anomaly"),
+        latest_hotspot=f.get("hotspot"),
+        latest_conflict_index=f.get("conflict_index"),
+        data_source=f.get("source"),
+        fetched_at=f.get("fetched_at"),
     )
 
 
@@ -175,22 +164,25 @@ def get_region_score(region_id: str, db: Session = Depends(get_db)) -> RegionSco
     try:
         return RegionScore(**model_registry.score_region(db, region_id))
     except LookupError as exc:
-        raise HTTPException(status_code=404, detail="Region not found or has no feature data") from exc
+        raise HTTPException(status_code=404, detail="Region not found") from exc
 
 
 @router.get(
     "/{region_id}/stress-signals",
     response_model=list[StressSignalPoint],
-    summary="Get recent region signals",
+    summary="Get recent region signals (empty list when nothing has been ingested)",
 )
 def get_stress_signals(region_id: str, db: Session = Depends(get_db)) -> list[StressSignalPoint]:
+    if db.execute(text("SELECT 1 FROM regions WHERE id = :rid"), {"rid": region_id}).fetchone() is None:
+        raise HTTPException(status_code=404, detail="Region not found")
     rows = db.execute(
         text(
             """
             SELECT date, sst_anomaly, o2_current, chlorophyll_anomaly,
                    co2_regional_ppm, nitrate_anomaly, threshold_proximity_score,
                    scientific_event_flag, active_situation_reports,
-                   dhw_current, bleaching_alert_level
+                   dhw_current, bleaching_alert_level, sst_c, hotspot, conflict_index,
+                   data_coverage, source
             FROM region_features
             WHERE region_id = :region_id
             ORDER BY date DESC
@@ -200,21 +192,11 @@ def get_stress_signals(region_id: str, db: Session = Depends(get_db)) -> list[St
         {"region_id": region_id},
     ).fetchall()
     rows = list(reversed(rows))  # newest 2000, returned oldest-first for charts
-    if not rows:
-        raise HTTPException(status_code=404, detail="Region signals not found")
     return [
         StressSignalPoint(
-            date=row.date,
-            sst_anomaly=row.sst_anomaly,
-            o2_current=row.o2_current,
-            chlorophyll_anomaly=row.chlorophyll_anomaly,
-            co2_regional_ppm=row.co2_regional_ppm,
-            nitrate_anomaly=row.nitrate_anomaly,
-            threshold_proximity_score=row.threshold_proximity_score,
+            **{k: v for k, v in row._mapping.items() if k not in ("scientific_event_flag", "active_situation_reports")},
             scientific_event_flag=bool(row.scientific_event_flag),
             active_situation_reports=row.active_situation_reports,
-            dhw_current=getattr(row, "dhw_current", None),
-            bleaching_alert_level=getattr(row, "bleaching_alert_level", None),
         )
         for row in rows
     ]

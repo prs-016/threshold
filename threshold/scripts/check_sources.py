@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Check that every real data source still answers in the format the parsers expect.
+
+Run on a machine with internet access (the deploy, or your laptop), from threshold/:
+
+    python scripts/check_sources.py                    # all sources
+    python scripts/check_sources.py --sources noaa_crw # one source
+
+It fetches each configured item once (every CRW station, every Open-Meteo
+point, the Mauna Loa CO2 file, the GDELT queries, every charity EIN), runs the
+same parse() the app uses, and prints row counts, the first rows and every
+error. Nothing is written to the database. Exit code 1 if anything failed, so
+it can gate a deploy. CRW station file names in backend/ingest/config.py are
+marked GUESS: fix any that 404 here (or override with CRW_STATIONS).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+BACKEND = Path(__file__).resolve().parents[1] / "backend"
+if str(BACKEND) not in sys.path:
+    sys.path.insert(0, str(BACKEND))
+
+from ingest.common import make_client  # noqa: E402
+from ingest.runner import SOURCES, collect  # noqa: E402
+
+ATTRS = {
+    "noaa_crw": ["crw"],
+    "open_meteo_marine": ["open_meteo"],
+    "noaa_gml_co2": ["co2"],
+    "gdelt_doc": ["gdelt_daily", "gdelt_articles"],
+    "propublica_nonprofits": ["propublica"],
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--sources", default=",".join(SOURCES), help=f"comma-separated subset of {', '.join(SOURCES)}")
+    parser.add_argument("--show", type=int, default=3, help="rows to print per source")
+    args = parser.parse_args(argv)
+    sources = [s.strip() for s in args.sources.split(",") if s.strip()]
+    unknown = set(sources) - set(SOURCES)
+    if unknown:
+        parser.error(f"unknown sources: {sorted(unknown)}")
+
+    with make_client() as client:
+        data = collect(client=client, sources=sources)
+
+    failed = False
+    for source in sources:
+        errors = data.errors.get(source, [])
+        total = 0
+        print(f"== {source}")
+        for attr in ATTRS[source]:
+            rows = getattr(data, attr)
+            total += len(rows)
+            print(f"   {attr}: {len(rows)} rows")
+            for row in rows[: args.show]:
+                print("     ", json.dumps(row, default=str)[:300])
+        for err in errors:
+            print(f"   ERROR {err}")
+        if errors or total == 0:
+            failed = True
+            if total == 0 and not errors:
+                print("   ERROR no rows parsed")
+        print(f"   {'FAIL' if (errors or total == 0) else 'OK'}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

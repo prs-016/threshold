@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Optional
+
 from pydantic import BaseModel
 
 
@@ -9,10 +11,10 @@ class RiskAssessmentRequest(BaseModel):
 
 
 class WeatherSummary(BaseModel):
-    rainfall_mm_last_48h: float
-    soil_moisture_pct: float
-    wind_speed_gust_ms: float
-    temperature_c: float
+    rainfall_mm_last_48h: Optional[float] = None
+    soil_moisture_pct: Optional[float] = None
+    wind_speed_gust_ms: Optional[float] = None
+    temperature_c: Optional[float] = None
 
 
 class DisasterInference(BaseModel):

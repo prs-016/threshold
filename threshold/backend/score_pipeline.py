@@ -7,26 +7,31 @@ Replaces the forgotten arbitrary formula with scores grounded in:
   EPA / NOAA          → Dissolved-O2 hypoxia (<2 mg/L = <1.4 ml/L = hypoxic zone)
   NOAA CRW            → DHW scale (4 = watch, 8 = Alert-1, 16 = Alert-2 / severe mortality)
   IPCC acidification  → CO2 trajectory (280 ppm pre-industrial → 560 ppm = aragonite dissolution)
-  GDELT (Snowflake)   → Per-region political conflict index (ecosystem pressure proxy)
+  GDELT DOC 2.0      → Per-region news tone, used as a conflict/pressure PROXY
   Nutrient stress     → Chlorophyll + nitrate anomaly magnitude
 
-Reads: REGION_FEATURES (existing measured columns), GDELT (already in Snowflake).
-Writes: THRESHOLD_PROXIMITY_SCORE updated in place via MERGE.
-Also updates: REGIONS.current_score, REGIONS.alert_level, REGIONS.days_to_threshold.
+Every input may be missing (None). The score is the weighted mean of the
+components that are present (weights renormalised), and ``coverage`` is the
+share of the total weight that was present. Missing inputs are never filled.
+
+Reads: region_features (measured columns), co2_daily, gdelt_daily.
+Writes: region_features.threshold_proximity_score / data_coverage / joined
+co2_regional_ppm and conflict_index; regions.current_score, data_coverage,
+alert_level, days_to_threshold, primary_driver, trend_summary, funding_gap;
+media_attention.
 """
 from __future__ import annotations
 
 import logging
-from typing import Dict
+from typing import Dict, NamedTuple, Optional
 
-import pandas as pd
-from sqlalchemy import inspect, text
+from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Region bounding boxes (for GDELT spatial query)
+# Region bounding boxes and primary threat type
 # ---------------------------------------------------------------------------
 REGION_META: Dict[str, dict] = {
     "great_barrier_reef": {"lat": (-25, -10), "lon": (142, 155), "threat": "thermal"},
@@ -51,91 +56,78 @@ THREAT_WEIGHTS = {
 }
 
 
-NEUTRAL_CONFLICT = 0.33
-
-
-def gdelt_available(engine: Engine) -> bool:
-    """True when a GDELT table exists (only in the Snowflake deployment)."""
-    try:
-        return bool(inspect(engine).has_table("gdelt") or inspect(engine).has_table("GDELT"))
-    except Exception:
-        return False
-
-
 # ---------------------------------------------------------------------------
-# Step 1: Query GDELT (already in Snowflake) for per-region conflict index
+# Step 2: Scientific scoring formula (missing inputs allowed)
 # ---------------------------------------------------------------------------
-def fetch_gdelt_conflict_scores(engine: Engine) -> Dict[str, float]:
-    """
-    Aggregate GDELT events inside each region's bounding box (post-1990).
-    Returns a 0–1 conflict index per region.
-      Goldstein scale: -10 (destabilising) → +10 (cooperative)
-      We invert and normalise so higher conflict → higher pressure score.
-    """
-    logger.info("Querying GDELT conflict index per region …")
-    neutral = {region_id: NEUTRAL_CONFLICT for region_id in REGION_META}
-    if not gdelt_available(engine):
-        logger.info("GDELT table not present — using neutral conflict index %.2f", NEUTRAL_CONFLICT)
-        return neutral
+# Components measured in the region itself. A score needs at least one of
+# these: CO2 is a global background value and conflict is a media proxy, so
+# neither can say anything about one region on its own.
+REGIONAL_COMPONENTS = ("sst", "o2", "dhw", "alert", "nutrient")
 
-    scores: Dict[str, float] = {}
-    try:
-        with engine.connect() as conn:
-            for region_id, meta in REGION_META.items():
-                lat_min, lat_max = sorted(meta["lat"])
-                lon_min, lon_max = sorted(meta["lon"])
-                row = conn.execute(
-                    text("""
-                        SELECT
-                            AVG(GOLDSTEIN)   AS avg_goldstein,
-                            SUM(NUMARTS)     AS total_numarts,
-                            COUNT(*)         AS event_count
-                        FROM GDELT
-                        WHERE ACTIONGEOLAT  BETWEEN :lat_min AND :lat_max
-                          AND ACTIONGEOLONG BETWEEN :lon_min AND :lon_max
-                          AND DATE >= 19900101
-                    """),
-                    {"lat_min": lat_min, "lat_max": lat_max,
-                     "lon_min": lon_min, "lon_max": lon_max},
-                ).fetchone()
-
-                if row and row[0] is not None:
-                    goldstein = float(row[0])
-                    # -10 → conflict_index=1.0 ; +10 → 0.0 ; neutral(0) → 0.33
-                    conflict_index = max(0.0, min(1.0, (5.0 - goldstein) / 15.0))
-                    logger.info(
-                        "  %s: goldstein=%.3f  numarts=%s  events=%s  → conflict=%.3f",
-                        region_id, goldstein, row[1], row[2], conflict_index,
-                    )
-                else:
-                    conflict_index = NEUTRAL_CONFLICT
-                    logger.warning("  %s: no GDELT data in bounding box, using neutral %.2f", region_id, NEUTRAL_CONFLICT)
-
-                scores[region_id] = conflict_index
-    except Exception as exc:
-        logger.warning("GDELT query failed — using neutral conflict index: %s", exc)
-        return neutral
-
-    return scores
+COMPONENT_LABELS = {
+    "sst": "SST anomaly",
+    "o2": "Dissolved oxygen",
+    "dhw": "Degree heating weeks",
+    "alert": "Bleaching alert area (7-day max)",
+    "co2": "Atmospheric CO₂ (Mauna Loa, global)",
+    "nutrient": "Nutrient loading",
+    "conflict": "News-tone pressure proxy (GDELT)",
+}
 
 
-# ---------------------------------------------------------------------------
-# Step 2: Scientific scoring formula
-# ---------------------------------------------------------------------------
+class ScoreResult(NamedTuple):
+    score: Optional[float]          # 0-10, None when no regional component is present
+    coverage: float                 # 0-1 share of the threat's weight that was available
+    components: Dict[str, float]    # component key -> 0-1 sub-score (available ones only)
+
+
+def _clamp01(x: float) -> float:
+    return min(1.0, max(0.0, x))
+
+
+def component_scores(
+    sst_anomaly: Optional[float] = None,
+    o2_current: Optional[float] = None,
+    dhw: Optional[float] = None,
+    alert: Optional[float] = None,
+    co2_ppm: Optional[float] = None,
+    chlor_anomaly: Optional[float] = None,
+    nitrate_anomaly: Optional[float] = None,
+    conflict_index: Optional[float] = None,
+) -> Dict[str, float]:
+    """0-1 sub-scores for each input that is present."""
+    out: Dict[str, float] = {}
+    if sst_anomaly is not None:
+        out["sst"] = _clamp01(sst_anomaly / 3.0)              # +3 °C above climatology = 1
+    if o2_current is not None:
+        out["o2"] = _clamp01((5.0 - o2_current) / 3.6)        # ≥5 ml/L healthy, ≤1.4 hypoxic
+    if dhw is not None:
+        out["dhw"] = _clamp01(dhw / 16.0)                     # 16 DHW = severe mortality
+    if alert is not None:
+        out["alert"] = _clamp01(alert / 4.0)                  # CRW BAA 0-4 (higher levels clamp)
+    if co2_ppm is not None:
+        out["co2"] = _clamp01((co2_ppm - 280.0) / 280.0)      # 280 → 560 ppm
+    if chlor_anomaly is not None and nitrate_anomaly is not None:
+        out["nutrient"] = _clamp01((abs(chlor_anomaly) + abs(nitrate_anomaly) * 0.4) / 3.0)
+    if conflict_index is not None:
+        out["conflict"] = _clamp01(conflict_index)
+    return out
+
+
 def score_from_features(
-    sst_anomaly: float,
-    o2_current: float,
-    dhw: float,
-    alert: float,
-    co2_ppm: float,
-    chlor_anomaly: float,
-    nitrate_anomaly: float,
-    conflict_index: float,
-    threat: str,
-) -> float:
+    sst_anomaly: Optional[float] = None,
+    o2_current: Optional[float] = None,
+    dhw: Optional[float] = None,
+    alert: Optional[float] = None,
+    co2_ppm: Optional[float] = None,
+    chlor_anomaly: Optional[float] = None,
+    nitrate_anomaly: Optional[float] = None,
+    conflict_index: Optional[float] = None,
+    threat: str = "hypoxia",
+) -> ScoreResult:
     """
     Map physical measurements to a 0–10 threshold proximity score using
-    published scientific thresholds.
+    published scientific thresholds, over the inputs that are available.
 
     References
     ----------
@@ -143,49 +135,39 @@ def score_from_features(
     O2    : NOAA/EPA — hypoxic zone ≤ 2 mg/L (≈ 1.4 ml/L)
     DHW   : NOAA CRW — alert-2 at 8 DHW, severe mortality at 16 DHW
     CO2   : Caldeira & Wickett 2003 — aragonite dissolution trajectory 280→560 ppm
-    GDELT : Goldstein (1992) conflict–cooperation scale
+    Tone  : GDELT DOC average tone, mapped like the Goldstein scale (a proxy)
     """
-    # --- SST thermal stress (0 = no anomaly, 1 = +3 °C above baseline) ----
-    sst_score = min(1.0, max(0.0, sst_anomaly / 3.0))
-
-    # --- Dissolved O2 hypoxia (0 = healthy ≥5 ml/L, 1 = hypoxic ≤1.4 ml/L)
-    o2_score = min(1.0, max(0.0, (5.0 - o2_current) / 3.6))
-
-    # --- Degree Heating Weeks (0 = 0 DHW, 1 = severe mortality ≥16 DHW) --
-    dhw_score = min(1.0, dhw / 16.0)
-
-    # --- Bleaching alert level (NOAA CRW 0–4 scale → 0–1) ----------------
-    alert_score = min(1.0, alert / 4.0)
-
-    # --- CO2 / ocean acidification ----------------------------------------
-    # 280 ppm = pre-industrial baseline; 560 ppm = 2× pre-industrial
-    co2_score = min(1.0, max(0.0, (co2_ppm - 280.0) / 280.0))
-
-    # --- Nutrient / eutrophication stress (chlor + nitrate anomaly) -------
-    nutrient_score = min(1.0, (abs(chlor_anomaly) + abs(nitrate_anomaly) * 0.4) / 3.0)
-
-    # --- Political conflict / ecosystem pressure (GDELT) ------------------
-    conflict_score = conflict_index
-
+    comps = component_scores(
+        sst_anomaly=sst_anomaly, o2_current=o2_current, dhw=dhw, alert=alert, co2_ppm=co2_ppm,
+        chlor_anomaly=chlor_anomaly, nitrate_anomaly=nitrate_anomaly, conflict_index=conflict_index,
+    )
     w = THREAT_WEIGHTS.get(threat, THREAT_WEIGHTS["hypoxia"])
-    raw = (
-        sst_score      * w["sst"]      +
-        o2_score       * w["o2"]       +
-        dhw_score      * w["dhw"]      +
-        alert_score    * w["alert"]    +
-        co2_score      * w["co2"]      +
-        nutrient_score * w["nutrient"] +
-        conflict_score * w["conflict"]
-    ) * 10.0
+    total = sum(w.values())
+    available = sum(w[k] for k in comps)
+    coverage = round(available / total, 4) if total else 0.0
+    if available <= 0 or not any(k in comps for k in REGIONAL_COMPONENTS):
+        return ScoreResult(None, coverage, comps)
+    raw = sum(comps[k] * w[k] for k in comps) / available * 10.0
+    return ScoreResult(round(min(10.0, max(0.0, raw)), 3), coverage, comps)
 
-    return round(min(10.0, max(0.0, raw)), 3)
+
+def tone_to_conflict_index(tone: Optional[float]) -> Optional[float]:
+    """GDELT average tone (about -10..+10) to a 0-1 pressure proxy.
+
+    Same mapping the original code used for the Goldstein scale: -10 → 1.0,
+    0 → 0.33, +5 and above → 0. A PROXY for media negativity, not a measure
+    of conflict.
+    """
+    if tone is None:
+        return None
+    return round(_clamp01((5.0 - float(tone)) / 15.0), 4)
 
 
 # ---------------------------------------------------------------------------
-# Step 3: Read features, recompute, write back via MERGE
+# Step 3: Read features, recompute, write back
 # ---------------------------------------------------------------------------
 def _days_from_score(s: float) -> int:
-    # Full 0–10 scale — current data peaks ~5.2 so spread coverage downward
+    # Full 0–10 scale
     if s >= 9.0: return 14
     if s >= 8.0: return 30
     if s >= 7.0: return 60
@@ -197,140 +179,248 @@ def _days_from_score(s: float) -> int:
     return 730
 
 
-def _alert_from_score(s: float) -> str:
+NO_DATA_ALERT = "no_data"
+
+
+def _alert_from_score(s: Optional[float]) -> str:
+    if s is None: return NO_DATA_ALERT
     if s >= 7.0: return "critical"
     if s >= 5.0: return "high"
     if s >= 3.5: return "watch"
     return "normal"
 
 
+SCORE_WINDOW_DAYS = 30
+
+
+def primary_driver_text(threat: str, row: dict) -> Optional[str]:
+    """The component with the largest weighted contribution, with its measured value."""
+    comps = component_scores(
+        sst_anomaly=row.get("sst_anomaly"), o2_current=row.get("o2_current"), dhw=row.get("dhw_current"),
+        alert=row.get("bleaching_alert_level"), co2_ppm=row.get("co2_regional_ppm"),
+        chlor_anomaly=row.get("chlorophyll_anomaly"), nitrate_anomaly=row.get("nitrate_anomaly"),
+        conflict_index=row.get("conflict_index"),
+    )
+    regional = {k: v for k, v in comps.items() if k in REGIONAL_COMPONENTS}
+    if not regional:
+        return None
+    w = THREAT_WEIGHTS.get(threat, THREAT_WEIGHTS["hypoxia"])
+    key = max(regional, key=lambda k: (regional[k] * w[k], w[k]))
+    value_text = {
+        "sst": lambda: f"{row['sst_anomaly']:+.2f} °C",
+        "o2": lambda: f"{row['o2_current']:.2f} ml/L",
+        "dhw": lambda: f"{row['dhw_current']:.1f} °C-weeks",
+        "alert": lambda: f"level {row['bleaching_alert_level']:.0f}",
+        "nutrient": lambda: f"chl {row['chlorophyll_anomaly']:+.2f} mg/m³",
+    }[key]()
+    return f"{COMPONENT_LABELS[key]} {value_text}"
+
+
+def _forecast_days(scores: list[tuple[str, float]], fallback: float) -> int:
+    """Days until the score reaches 8.0, from the forecaster when it can run."""
+    try:
+        import pandas as pd
+        from services.ml_service import _DaysToThresholdForecaster
+
+        if _DaysToThresholdForecaster is not None and len(scores) >= 14:
+            frame = pd.DataFrame([{"date": d, "threshold_proximity_score": s} for d, s in scores])
+            return int(_DaysToThresholdForecaster().predict(frame)["days_to_threshold"])
+    except Exception as exc:  # pragma: no cover - fallback path
+        logger.debug("Forecaster unavailable: %s", exc)
+    return _days_from_score(fallback)
+
+
+FEATURE_COLUMNS = (
+    "sst_anomaly", "o2_current", "dhw_current", "bleaching_alert_level", "co2_regional_ppm",
+    "chlorophyll_anomaly", "nitrate_anomaly", "conflict_index",
+)
+
+
 def run_score_update(engine: Engine) -> dict:
-    # 1. GDELT conflict scores (one per region, spatial aggregate)
-    gdelt_ok = gdelt_available(engine)
-    conflict_scores = fetch_gdelt_conflict_scores(engine)
-
-    # 2. Load all feature rows
-    logger.info("Loading REGION_FEATURES …")
-    df = pd.read_sql("SELECT * FROM REGION_FEATURES ORDER BY REGION_ID, DATE", engine)
-    df.columns = [c.lower() for c in df.columns]
-    logger.info("  %d rows loaded across %d regions", len(df), df["region_id"].nunique() if len(df) else 0)
-    if df.empty:
-        return {
-            "rows_updated": 0,
-            "regions_updated": 0,
-            "gdelt_available": gdelt_ok,
-            "gdelt_conflict_scores": {k: round(v, 3) for k, v in conflict_scores.items()},
-        }
-
-    # 3. Recompute scores
-    def _recompute(row):
-        region_id = row["region_id"]
-        threat = REGION_META.get(region_id, {}).get("threat", "hypoxia")
-        return score_from_features(
-            sst_anomaly    = float(row.get("sst_anomaly") or 0.0),
-            o2_current     = float(row.get("o2_current") or 5.0),
-            dhw            = float(row.get("dhw_current") or 0.0),
-            alert          = float(row.get("bleaching_alert_level") or 0.0),
-            co2_ppm        = float(row.get("co2_regional_ppm") or 415.0),
-            chlor_anomaly  = float(row.get("chlorophyll_anomaly") or 0.0),
-            nitrate_anomaly= float(row.get("nitrate_anomaly") or 0.0),
-            conflict_index = conflict_scores.get(region_id, NEUTRAL_CONFLICT),
-            threat         = threat,
-        )
-
-    df["new_score"] = df.apply(_recompute, axis=1)
-    logger.info(
-        "New score stats — mean=%.3f  std=%.3f  min=%.3f  max=%.3f",
-        df["new_score"].mean(), df["new_score"].std(),
-        df["new_score"].min(),  df["new_score"].max(),
-    )
-
-    # 4. Write back via staging MERGE (Snowflake-safe)
-    updates = df[["region_id", "date", "new_score"]].copy()
-    updates.columns = ["REGION_ID", "DATE", "NEW_SCORE"]
-
-    logger.info("Writing %d updated scores …", len(updates))
+    """Join CO2 and GDELT tone onto feature rows, rescore every row, then
+    refresh each region's summary fields and media attention."""
     with engine.begin() as conn:
-        dialect = conn.dialect.name
-
-        if dialect == "snowflake":
-            conn.execute(text("""
-                CREATE OR REPLACE TEMPORARY TABLE _score_updates (
-                    REGION_ID TEXT,
-                    DATE      TEXT,
-                    NEW_SCORE FLOAT
-                )
-            """))
-            # Batch insert into staging table
-            rows = [
-                {"rid": r["REGION_ID"], "dt": str(r["DATE"]), "sc": float(r["NEW_SCORE"])}
-                for _, r in updates.iterrows()
-            ]
+        # Exact-date joins only: a day without a Mauna Loa value or a GDELT tone stays NULL.
+        conn.execute(text(
+            "UPDATE region_features SET co2_regional_ppm = "
+            "(SELECT ppm FROM co2_daily WHERE co2_daily.date = region_features.date) "
+            "WHERE EXISTS (SELECT 1 FROM co2_daily WHERE co2_daily.date = region_features.date)"
+        ))
+        tones = conn.execute(text(
+            "SELECT region_id, date, avg_tone FROM gdelt_daily WHERE avg_tone IS NOT NULL"
+        )).fetchall()
+        if tones:
             conn.execute(
-                text("INSERT INTO _score_updates (REGION_ID, DATE, NEW_SCORE) VALUES (:rid, :dt, :sc)"),
-                rows,
+                text("UPDATE region_features SET conflict_index = :ci WHERE region_id = :rid AND date = :d"),
+                [{"ci": tone_to_conflict_index(t.avg_tone), "rid": t.region_id, "d": str(t.date)} for t in tones],
             )
-            # MERGE into REGION_FEATURES
-            conn.execute(text("""
-                MERGE INTO REGION_FEATURES rf
-                USING _score_updates su
-                ON rf.REGION_ID = su.REGION_ID AND rf.DATE = su.DATE
-                WHEN MATCHED THEN UPDATE SET
-                    THRESHOLD_PROXIMITY_SCORE = su.NEW_SCORE
-            """))
-            logger.info("MERGE complete.")
-        else:
-            # SQLite fallback — individual updates
-            for _, r in updates.iterrows():
-                conn.execute(
-                    text("UPDATE region_features SET threshold_proximity_score = :sc WHERE region_id = :rid AND date = :dt"),
-                    {"sc": float(r["NEW_SCORE"]), "rid": r["REGION_ID"], "dt": str(r["DATE"])},
-                )
 
-    # 5. Update REGIONS table with new aggregate scores
-    region_agg = (
-        df.sort_values("date")
-          .groupby("region_id")
-          .tail(30)
-          .groupby("region_id")["new_score"]
-          .mean()
-          .reset_index()
-    )
-    region_agg.columns = ["region_id", "current_score"]
+        rows = conn.execute(text(
+            f"SELECT region_id, date, {', '.join(FEATURE_COLUMNS)} FROM region_features ORDER BY region_id, date"
+        )).fetchall()
 
-    logger.info("Updating REGIONS table …")
-    with engine.begin() as conn:
-        for _, r in region_agg.iterrows():
-            score = float(r["current_score"])
+        updates = []
+        by_region: Dict[str, list[dict]] = {}
+        for r in rows:
+            m = dict(r._mapping)
+            m["date"] = str(m["date"])
+            threat = REGION_META.get(m["region_id"], {}).get("threat", "hypoxia")
+            res = score_from_features(
+                sst_anomaly=m["sst_anomaly"], o2_current=m["o2_current"], dhw=m["dhw_current"],
+                alert=m["bleaching_alert_level"], co2_ppm=m["co2_regional_ppm"],
+                chlor_anomaly=m["chlorophyll_anomaly"], nitrate_anomaly=m["nitrate_anomaly"],
+                conflict_index=m["conflict_index"], threat=threat,
+            )
+            m["score"], m["coverage"] = res.score, res.coverage
+            flag = 1 if (m["bleaching_alert_level"] is not None and m["bleaching_alert_level"] >= 3) else 0
+            updates.append({"sc": res.score, "cov": res.coverage, "flag": flag, "rid": m["region_id"], "d": m["date"]})
+            by_region.setdefault(m["region_id"], []).append(m)
+        if updates:
             conn.execute(
-                text("""
-                    UPDATE regions SET
-                        current_score     = :score,
-                        days_to_threshold = :days,
-                        alert_level       = :alert
+                text(
+                    "UPDATE region_features SET threshold_proximity_score = :sc, data_coverage = :cov, "
+                    "scientific_event_flag = :flag WHERE region_id = :rid AND date = :d"
+                ),
+                updates,
+            )
+
+        region_ids = [row[0] for row in conn.execute(text("SELECT id, primary_threat FROM regions")).fetchall()]
+        scored_regions = 0
+        for rid in region_ids:
+            threat = REGION_META.get(rid, {}).get("threat", "hypoxia")
+            scored = [m for m in by_region.get(rid, []) if m["score"] is not None]
+            recent = scored[-SCORE_WINDOW_DAYS:]
+            fields = {
+                "score": None, "cov": None, "days": None, "driver": None, "trend": None, "as_of": None,
+                "alert": NO_DATA_ALERT,
+            }
+            if recent:
+                scored_regions += 1
+                current = round(sum(m["score"] for m in recent) / len(recent), 3)
+                days = _forecast_days([(m["date"], m["score"]) for m in scored[-180:]], current)
+                trend = None
+                if len(scored) >= 2 * SCORE_WINDOW_DAYS:
+                    earlier = scored[-2 * SCORE_WINDOW_DAYS:-SCORE_WINDOW_DAYS]
+                    delta = current - sum(m["score"] for m in earlier) / len(earlier)
+                    direction = "rising" if delta > 0.15 else "falling" if delta < -0.15 else "flat"
+                    trend = (
+                        f"Threshold proximity {direction} ({delta:+.2f} vs the previous {SCORE_WINDOW_DAYS} days of data). "
+                        f"Projected to reach 8.0 in about {days} days at the current trend."
+                    )
+                fields.update(
+                    score=current,
+                    cov=round(sum(m["coverage"] for m in recent) / len(recent), 4),
+                    days=days,
+                    driver=primary_driver_text(threat, recent[-1]),
+                    trend=trend,
+                    as_of=recent[-1]["date"],
+                    alert=_alert_from_score(current),
+                )
+            conn.execute(
+                text(
+                    """
+                    UPDATE regions SET current_score = :score, data_coverage = :cov, days_to_threshold = :days,
+                        alert_level = :alert, primary_driver = :driver, trend_summary = :trend, data_as_of = :as_of,
+                        funding_gap = (
+                            SELECT SUM(CASE WHEN target_amount > raised_amount THEN target_amount - raised_amount ELSE 0 END)
+                            FROM funding_rounds WHERE funding_rounds.region_id = regions.id AND status = 'active'
+                        )
                     WHERE id = :rid
-                """),
-                {
-                    "score": round(score, 3),
-                    "days":  _days_from_score(score),
-                    "alert": _alert_from_score(score),
-                    "rid":   r["region_id"],
-                },
+                    """
+                ),
+                {**fields, "rid": rid},
             )
-    logger.info("REGIONS updated.")
 
+    attention = update_media_attention(engine)
+    all_scores = [m["score"] for ms in by_region.values() for m in ms if m["score"] is not None]
     summary = {
-        "rows_updated": len(df),
-        "regions_updated": len(region_agg),
-        "score_mean": round(float(df["new_score"].mean()), 3),
-        "score_std":  round(float(df["new_score"].std()), 3),
-        "score_min":  round(float(df["new_score"].min()), 3),
-        "score_max":  round(float(df["new_score"].max()), 3),
-        "gdelt_available": gdelt_ok,
-        "gdelt_conflict_scores": {k: round(v, 3) for k, v in conflict_scores.items()},
+        "rows_updated": len(updates),
+        "rows_scored": len(all_scores),
+        "regions_updated": len(region_ids),
+        "regions_scored": scored_regions,
+        "gdelt_available": bool(tones),
+        "media_attention_rows": attention,
     }
+    if all_scores:
+        mean = sum(all_scores) / len(all_scores)
+        summary.update(
+            score_mean=round(mean, 3),
+            score_min=round(min(all_scores), 3),
+            score_max=round(max(all_scores), 3),
+        )
     logger.info("Score update complete: %s", summary)
     return summary
+
+
+ATTENTION_WINDOW_DAYS = 30
+
+
+def update_media_attention(engine: Engine) -> int:
+    """media_attention from real GDELT article counts over the 30 days ending at
+    the newest stored GDELT day.
+
+    normalized_attention_score is 0-10 on a log scale relative to the
+    most-covered region; attention_gap = severity - attention when both exist.
+    """
+    import math
+    from datetime import date, timedelta
+
+    with engine.begin() as conn:
+        newest = conn.execute(text("SELECT MAX(date) FROM gdelt_daily")).scalar()
+        if not newest:
+            return 0
+        cutoff = (date.fromisoformat(str(newest)[:10]) - timedelta(days=ATTENTION_WINDOW_DAYS - 1)).isoformat()
+        rows = conn.execute(
+            text(
+                """
+                SELECT g.region_id, SUM(g.article_count) AS articles, AVG(g.avg_tone) AS tone,
+                       MAX(g.fetched_at) AS fetched_at, MAX(g.source) AS source, COUNT(*) AS days
+                FROM gdelt_daily g
+                WHERE g.date >= :cutoff
+                GROUP BY g.region_id
+                """
+            ),
+            {"cutoff": cutoff},
+        ).fetchall()
+        rows = [r for r in rows if r.articles is not None or r.tone is not None]
+        if not rows:
+            return 0
+        max_articles = max((float(r.articles or 0) for r in rows), default=0.0)
+        severity = dict(conn.execute(text("SELECT id, current_score FROM regions")).fetchall())
+        written = 0
+        for r in rows:
+            attention = None
+            if r.articles is not None and max_articles > 0:
+                attention = round(10.0 * math.log1p(float(r.articles)) / math.log1p(max_articles), 3)
+            sev = severity.get(r.region_id)
+            gap = round(sev - attention, 3) if (sev is not None and attention is not None) else None
+            params = {
+                "rid": r.region_id, "sev": sev, "att": attention, "gap": gap,
+                "n": float(r.articles) if r.articles is not None else None,
+                "tone": round(float(r.tone), 4) if r.tone is not None else None,
+                "win": ATTENTION_WINDOW_DAYS, "src": r.source, "ts": r.fetched_at,
+            }
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO media_attention (region_id, severity_score, normalized_attention_score, attention_gap,
+                        article_count, avg_tone, window_days, source, fetched_at)
+                    VALUES (:rid, :sev, :att, :gap, :n, :tone, :win, :src, :ts)
+                    ON CONFLICT (region_id) DO UPDATE SET
+                        severity_score = excluded.severity_score,
+                        normalized_attention_score = excluded.normalized_attention_score,
+                        attention_gap = excluded.attention_gap,
+                        article_count = excluded.article_count,
+                        avg_tone = excluded.avg_tone,
+                        window_days = excluded.window_days,
+                        source = excluded.source,
+                        fetched_at = excluded.fetched_at
+                    """
+                ),
+                params,
+            )
+            written += 1
+    return written
 
 
 if __name__ == "__main__":

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from config import settings
-from database import SessionLocal, check_db_connection, engine, get_app_meta, get_last_data_refresh, init_db
+from config import settings, snapshot_path
+from database import SessionLocal, check_db_connection, compute_data_mode, engine, get_last_data_refresh, init_db
 from models.region import HealthResponse
 from routers import admin, charities, counterfactual, fund, funding, news, regions, risk_assessment, tour, triage, tsunamis
 from services.ml_service import model_registry
@@ -16,27 +17,62 @@ from services.solana_service import solana_service
 logger = logging.getLogger(__name__)
 
 
-def _seed_if_empty() -> None:
-    """Fill a fresh SQLite/Postgres database with the deterministic demo dataset."""
+def _prepare_data() -> None:
+    """Reference seed, legacy demo purge and snapshot load. Never raises."""
     if engine.dialect.name == "snowflake":
         return
     try:
-        from seed import regions_empty, seed
+        from seed import purge_demo_seed, seed
 
-        if regions_empty(engine):
-            seed(engine)
+        purge_demo_seed(engine)
+        seed(engine)
     except Exception as exc:  # never block startup on seeding
-        logger.error("Demo seed failed: %s", exc)
+        logger.error("Reference seed failed: %s", exc)
+        return
+    try:
+        from sqlalchemy import text
+
+        with engine.connect() as conn:
+            empty = conn.execute(text("SELECT COUNT(*) FROM region_features")).scalar() == 0
+        directory = snapshot_path()
+        if empty and (directory / "manifest.json").exists():
+            from ingest.snapshot import load_snapshot
+
+            load_snapshot(engine, directory)
+        elif not empty:
+            from score_pipeline import run_score_update
+
+            run_score_update(engine)  # funding gaps and coverage follow the latest rounds
+    except Exception as exc:
+        logger.error("Snapshot load / rescore failed: %s", exc)
+
+
+def _background_ingest() -> None:
+    try:
+        from ingest.runner import IngestBusy, run_ingestion
+
+        result = run_ingestion(engine)
+        logger.info("Startup ingestion finished: %s", {k: v for k, v in result.items() if k != "score_update"})
+    except IngestBusy:
+        logger.info("Startup ingestion skipped: a run is already in progress")
+    except Exception as exc:
+        logger.error("Startup ingestion failed: %s", exc)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    _seed_if_empty()
+    _prepare_data()
     model_registry.load()
     with SessionLocal() as db:
         app.state.last_data_refresh = get_last_data_refresh(db)
+        mode = compute_data_mode(db)
     app.state.models_loaded = model_registry.loaded
+    app.state.ingest_thread = None
+    if settings.ingest_on_startup and mode in ("empty", "stale") and engine.dialect.name != "snowflake":
+        # Daemon thread: the API answers meanwhile and shutdown never waits on it.
+        app.state.ingest_thread = threading.Thread(target=_background_ingest, name="startup-ingest", daemon=True)
+        app.state.ingest_thread.start()
     solana_service.maybe_start_airdrop()  # no-op unless SOLANA_AUTO_AIRDROP=1
     yield
 
@@ -69,7 +105,7 @@ def health_check() -> HealthResponse:
     if db_ok:
         with SessionLocal() as db:
             last_refresh = get_last_data_refresh(db)
-            data_mode = get_app_meta(db, "data_mode")
+            data_mode = compute_data_mode(db)
     return HealthResponse(
         status="ok" if db_ok else "degraded",
         db_connected=db_ok,

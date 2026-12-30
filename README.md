@@ -81,9 +81,24 @@ FastAPI backend (Docker on Render)
 | `threshold/docs` | Sphinx docs: architecture, setup, deploy, API, Solana |
 | `threshold/scripts/snowflake` | One-off Snowflake helper scripts |
 
-Every external service is optional. With no environment variables at all the
-app runs in demo mode: seeded data, canned AI text, demo pledges and mocked or
-ephemeral Solana writes.
+## Data
+
+Every number in the app comes from a public source, and anything no source
+measures is shown as "No data" rather than made up:
+
+- **NOAA Coral Reef Watch** virtual stations: sea surface temperature, SST
+  anomaly, HotSpot, Degree Heating Weeks and bleaching alert level.
+- **NOAA GML Mauna Loa** daily CO2 (global background).
+- **Open-Meteo Marine**: raw sea surface temperature where no reef station exists.
+- **GDELT**: news volume, tone and headlines per region (tone is a labelled proxy).
+- **ProPublica Nonprofit Explorer**: every charity's EIN is verified before it is shown.
+
+With `INGEST_ON_STARTUP=true` the backend fetches these when its data is empty
+or older than 48 hours. `POST /api/v1/admin/ingest` runs it on demand, and
+`python scripts/check_sources.py` checks each source's format. The **Sources**
+page (`/sources`) shows each source's status and last update. Funding totals
+start at $0. Payments are demo pledges unless Stripe test keys are set, and
+Solana writes are mocked unless a devnet signer is set.
 
 ## Run locally
 

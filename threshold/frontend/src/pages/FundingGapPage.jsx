@@ -1,6 +1,6 @@
 import { useApiResource } from "../hooks/useApiResource";
 import FundingGapRadar, { normalizeRow } from "../components/FundingGap/FundingGapRadar";
-import { formatMoney } from "../utils/format";
+import { formatMoney, isNum } from "../utils/format";
 
 const toRows = (rows) => rows.map(normalizeRow);
 
@@ -10,7 +10,9 @@ export default function FundingGapPage() {
   const rows = Array.isArray(gapData) ? gapData : [];
 
   const regionCount = rows.length ? rows.length : "—";
-  const maxGap = rows.length ? Math.max(...rows.map((r) => r.funding_gap ?? 0)) : null;
+  const gaps = rows.map((r) => r.funding_gap).filter(isNum).map(Number);
+  const maxGap = gaps.length ? Math.max(...gaps) : null;
+  const scored = rows.filter((r) => isNum(r.threshold_score)).length;
   return (
     <div className="w-full h-full bg-navy overflow-auto p-8">
       <div className="max-w-7xl mx-auto">
@@ -29,10 +31,11 @@ export default function FundingGapPage() {
               <div className="text-xl font-bold text-teal-light">
                 {regionCount} {regionCount !== "—" ? "Regions" : ""}
               </div>
+              {rows.length > 0 && <div className="text-[10px] text-grey-mid">{scored} with measured data</div>}
             </div>
             <div className="bg-navy border border-red-alert/50 px-4 py-2 rounded shadow-[0_0_10px_rgba(192,57,43,0.2)]">
               <div className="text-xs text-grey-mid uppercase tracking-widest">Max Gap</div>
-              <div className="text-xl font-bold text-red-alert">{maxGap ? formatMoney(maxGap) : "—"}</div>
+              <div className="text-xl font-bold text-red-alert">{formatMoney(maxGap)}</div>
             </div>
           </div>
         </div>

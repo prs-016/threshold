@@ -1,36 +1,24 @@
 import { useApiResource } from "./useApiResource";
 import { useRegion, useRegionTrajectory } from "./useRegions";
-import { isRoundOpen } from "../utils/format";
+import { isRoundOpen, numOrNull } from "../utils/format";
 
-function summarizeDrivers(region) {
-  if (region?.breakdown) return region.breakdown;
-  
-  // Fallback for missing breakdown
+/**
+ * Score components. Prefer the /score endpoint's components (they name the
+ * exact inputs the score used); otherwise build them from the region's latest
+ * readings. Missing readings stay null so the UI shows "No data", never 0.
+ */
+export function summarizeDrivers(region, modelScore) {
+  if (Array.isArray(modelScore?.components) && modelScore.components.length) {
+    return modelScore.components.map((c) => ({ ...c, value: numOrNull(c.value) }));
+  }
+  if (Array.isArray(region?.breakdown)) return region.breakdown;
   return [
-    {
-      key: "thermal",
-      label: "SST Anomaly",
-      value: region?.latest_sst_anomaly ?? 0,
-      detail: "Live sensor data · °C above baseline",
-    },
-    {
-      key: "oxygen",
-      label: "Dissolved Oxygen",
-      value: region?.latest_o2_current ?? 0,
-      detail: "Hypoxia monitor · ml/L",
-    },
-    {
-      key: "productivity",
-      label: "Chlorophyll",
-      value: region?.latest_chlorophyll_anomaly ?? 0,
-      detail: "Ecosystem primary production",
-    },
-    {
-      key: "stability",
-      label: "Nitrate Anomaly",
-      value: region?.latest_nitrate_anomaly ?? 0,
-      detail: "Scripps CalCOFI water quality",
-    },
+    { key: "thermal", label: "SST anomaly", value: numOrNull(region?.latest_sst_anomaly), detail: "°C above baseline" },
+    { key: "heat_stress", label: "Degree heating weeks", value: numOrNull(region?.latest_dhw), detail: "°C-weeks" },
+    { key: "oxygen", label: "Dissolved oxygen", value: numOrNull(region?.latest_o2_current), detail: "ml/L" },
+    { key: "acidification", label: "CO₂", value: numOrNull(region?.latest_co2_ppm), detail: "ppm" },
+    { key: "productivity", label: "Chlorophyll anomaly", value: numOrNull(region?.latest_chlorophyll_anomaly), detail: "mg/m³" },
+    { key: "pressure", label: "News-tone proxy", value: numOrNull(region?.latest_conflict_index), detail: "0-1, GDELT" },
   ];
 }
 
@@ -50,7 +38,8 @@ export default function useRegionBrief(regionId) {
     dependencies: [regionId],
     transform: (rows) =>
       rows.map((item) => {
-        const isIntel = item.source_type === 'gemini' || item.source_type === 'curated' || item.source_org?.toLowerCase().includes('relief');
+        const type = String(item.source_type ?? "").toLowerCase();
+        const isIntel = type === 'gemini' || type === 'curated' || item.source_org?.toLowerCase().includes('relief');
         return {
           ...item,
           signal_type: item.signal_type ?? (isIntel ? 'intelligence' : 'gdelt'),
@@ -101,7 +90,7 @@ export default function useRegionBrief(regionId) {
     charities: charitiesState.data ?? [],
     rounds: roundsState.data ?? [],
     activeRound: (roundsState.data ?? []).find((r) => r.region_id === regionId && isRoundOpen(r)) ?? null,
-    scoreBreakdown: region ? summarizeDrivers(region) : [],
+    scoreBreakdown: region ? summarizeDrivers(region, scoreState.error ? null : scoreState.data) : [],
     modelScore: scoreState.error ? null : scoreState.data ?? null,
     modelScoreLoading: scoreState.loading,
     regionLoading: regionState.loading,

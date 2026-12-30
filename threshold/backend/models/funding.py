@@ -9,13 +9,14 @@ from ._types import DateStr
 class FundingGapItem(BaseModel):
     region_id: str
     name: str
-    threshold_score: float
-    funding_gap: float
+    threshold_score: Optional[float] = None
+    funding_gap: Optional[float] = None
     threat_type: str
-    population_affected: int
-    attention_gap: float
+    population_affected: Optional[int] = None
+    attention_gap: Optional[float] = None
     coverage_ratio: float
-    primary_driver: str = ""
+    primary_driver: Optional[str] = None
+    data_coverage: Optional[float] = None
 
 
 class FundingRoundSummary(BaseModel):
@@ -27,7 +28,7 @@ class FundingRoundSummary(BaseModel):
     raised_amount: float
     status: str
     deadline: DateStr
-    cost_multiplier: float
+    cost_multiplier: Optional[float] = None
     threat_type: str
     partner_ein: Optional[str] = None
     partner_name: Optional[str] = None
@@ -66,9 +67,10 @@ class FundingImpactItem(BaseModel):
     case_id: str
     region_id: str
     event_name: str
-    prevention_cost: float
-    recovery_cost: float
-    cost_multiplier: float
+    prevention_cost: Optional[float] = None
+    recovery_cost: Optional[float] = None
+    cost_multiplier: Optional[float] = None
+    source_url: Optional[str] = None
 
 
 class FundingRoundCreateRequest(BaseModel):

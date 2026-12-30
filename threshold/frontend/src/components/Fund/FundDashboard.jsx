@@ -33,7 +33,7 @@ export default function FundDashboard({
           </div>
           <div className="rounded-[24px] border border-white/10 bg-black/20 px-5 py-4 text-right">
             <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">{state.source}</div>
-            <div className="mt-1 font-mono text-4xl text-white">{formatMoney(ledger.total_volume_usd || 0)}</div>
+            <div className="mt-1 font-mono text-4xl text-white">{formatMoney(ledger.total_volume_usd)}</div>
           </div>
         </div>
 

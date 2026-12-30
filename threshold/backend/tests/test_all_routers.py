@@ -16,7 +16,8 @@ def test_health_endpoint(client) -> None:
     assert payload["db_connected"] is True
     assert payload["models_loaded"] is True
     assert payload["database"] == "sqlite"
-    assert payload["data_mode"] == "demo_seed"
+    assert payload["data_mode"] == "live"  # fixtures were just ingested
+    assert payload["last_data_refresh"]
     assert client.get("/health").json() == payload
 
 
@@ -35,7 +36,19 @@ def test_regions_endpoints(client) -> None:
     data = regions.json()
     assert {r["id"] for r in data} == REGION_IDS
     scores = [r["threshold_proximity_score"] for r in data]
-    assert scores == sorted(scores, reverse=True)
+    scored = [s for s in scores if s is not None]
+    assert scored == sorted(scored, reverse=True)
+    assert scores[: len(scored)] == scored, "regions without data are listed last"
+    by_id = {r["id"]: r for r in data}
+    # California Current and Baltic Sea have no CRW station: raw SST only, no score.
+    for rid in ("california_current", "baltic_sea"):
+        assert by_id[rid]["threshold_proximity_score"] is None
+        assert by_id[rid]["alert_level"] == "no_data"
+        assert by_id[rid]["data_coverage"] is None
+        assert by_id[rid]["population_affected"] is None
+    gbr = by_id["great_barrier_reef"]
+    assert gbr["threshold_proximity_score"] is not None
+    assert 0 < gbr["data_coverage"] < 1, "O2, nitrate and chlorophyll are not measured"
 
     region = client.get("/api/v1/regions/great_barrier_reef")
     assert region.status_code == 200
@@ -43,6 +56,8 @@ def test_regions_endpoints(client) -> None:
     assert body["primary_threat"] == "thermal"
     assert body["primary_driver"]
     assert body["latest_dhw"] is not None
+    assert body["latest_o2_current"] is None and body["latest_chlorophyll_anomaly"] is None
+    assert body["data_source"].startswith("noaa_crw:")
 
     assert client.get("/api/v1/regions/not_a_region").status_code == 404
 
@@ -61,7 +76,9 @@ def test_regions_endpoints(client) -> None:
 
     overlay = client.get("/api/v1/regions/bio-overlay")
     assert overlay.status_code == 200
-    assert len(overlay.json()) == 8 * 9
+    points = overlay.json()
+    assert len(points) == 8, "one point per region with data, no jittered copies"
+    assert all(p["o2_current"] is None for p in points)
 
 
 def test_stress_signals_keep_newest_rows(client) -> None:
@@ -77,15 +94,20 @@ def test_stress_signals_keep_newest_rows(client) -> None:
 def test_triage_filters(client) -> None:
     response = client.get(
         "/api/v1/triage",
-        params={"threat_type": "thermal", "max_days": 400, "sort_by": "current_score", "order": "desc"},
+        params={"threat_type": "thermal", "max_days": 5000, "sort_by": "current_score", "order": "desc"},
     )
     assert response.status_code == 200
     items = response.json()
     assert items
     assert all(item["threat_type"] == "thermal" for item in items)
-    assert all(item["days_to_threshold"] <= 400 for item in items)
+    assert all(item["days_to_threshold"] <= 5000 for item in items)
     scores = [item["current_score"] for item in items]
     assert scores == sorted(scores, reverse=True)
+    assert all(item["impact_value"] is None for item in items), "no population data, no impact value"
+
+    # NULL scores sort last in both directions.
+    asc = client.get("/api/v1/triage", params={"sort_by": "current_score", "order": "asc"}).json()
+    assert asc[-1]["current_score"] is None
 
 
 def test_funding_endpoints_and_contribution_flow(client) -> None:
@@ -147,38 +169,55 @@ def test_contribution_memo_is_structured_json(client) -> None:
 def test_news_counterfactual_and_charities(client) -> None:
     attention = client.get("/api/v1/news/attention-gap")
     assert attention.status_code == 200
-    gaps = [row["attention_gap"] for row in attention.json()]
+    rows = attention.json()
+    assert {row["region_id"] for row in rows} == REGION_IDS
+    gaps = [row["attention_gap"] for row in rows if row["attention_gap"] is not None]
     assert gaps == sorted(gaps, reverse=True)
+    assert all(row["article_count"] > 0 and row["source"] == "gdelt_doc_2" for row in rows)
+    # No score for the Baltic, so no gap is claimed there.
+    assert next(r for r in rows if r["region_id"] == "baltic_sea")["attention_gap"] is None
 
     news = client.get("/api/v1/news/great_barrier_reef")
     assert news.status_code == 200
     items = news.json()
-    assert len(items) >= 3
-    assert all(item["source_type"] == "threshold_signal" for item in items)
+    assert len(items) == 3, "three valid fixture headlines; the javascript: URL is dropped"
+    assert all(item["source_type"] == "gdelt" and item["url"].startswith("https://") for item in items)
+    assert all(item["urgency_score"] is None and item["body_summary"] is None for item in items)
+    assert client.get("/api/v1/news/mekong_delta").json() == []  # GDELT error -> nothing stored
 
     cases = client.get("/api/v1/counterfactual/cases")
     assert cases.status_code == 200
     assert any(case["case_id"] == "gbr_2016" for case in cases.json())
+    assert all(case["prevention_cost"] is None and case["source_url"] is None for case in cases.json())
 
     case_detail = client.get("/api/v1/counterfactual/cases/gbr_2016")
     assert case_detail.status_code == 200
-    assert len(case_detail.json()["timeline"]) == 3
+    assert case_detail.json()["year_crossed"] == 2016
+    assert case_detail.json()["timeline"] == []  # no sourced dates yet
 
     estimate = client.get("/api/v1/counterfactual/estimate/great_barrier_reef")
     assert estimate.status_code == 200
-    assert estimate.json()["cost_multiplier"] > 1
-    assert estimate.json()["prevention_breakdown"]
+    assert estimate.json()["available"] is False
+    assert estimate.json()["prevention_cost_usd"] is None
+    assert estimate.json()["prevention_breakdown"] == {}
 
-    charities = client.get("/api/v1/charities", params={"min_score": 85})
-    assert charities.status_code == 200
-    listed = charities.json()
-    assert listed
-    assert all(c["ein"] and c["overall_score"] >= 85 for c in listed)
+    # Only EINs ProPublica confirmed (with a matching IRS name) are listed.
+    listed = client.get("/api/v1/charities").json()
+    assert {c["ein"] for c in listed} == {"52-1693387", "53-0242652"}
+    assert all(c["verified"] and c["overall_score"] is None for c in listed)
+    assert client.get("/api/v1/charities", params={"min_score": 85}).json() == []
+    assert client.get("/api/v1/charities/52-1498708").status_code == 404  # name mismatch
+    assert client.get("/api/v1/charities/95-1831116").status_code == 404  # not in ProPublica
 
     charity = client.get("/api/v1/charities/52-1693387")
     assert charity.status_code == 200
-    assert charity.json()["eligible_for_disbursement"] is True
-    assert charity.json()["name"] == "World Wildlife Fund"
+    body = charity.json()
+    assert body["eligible_for_disbursement"] is True
+    assert body["name"] == "World Wildlife Fund"
+    assert body["verified_name"] == "WORLD WILDLIFE FUND INC"
+    assert (body["city"], body["state"], body["ruling_year"]) == ("Washington", "DC", 1961)
+    assert body["latest_revenue_year"] == 2023
+    assert body["verification_url"].endswith("/521693387")
 
 
 def test_counterfactual_case_without_year() -> None:
@@ -230,14 +269,18 @@ def test_tour_without_key_returns_503(client) -> None:
     assert client.get("/api/v1/tour/narration", params={"step": 0}).status_code == 503
 
 
-def test_admin_data_sources_reports_demo_seed(client) -> None:
+def test_admin_data_sources_lists_ingestion_status(client) -> None:
     response = client.get("/api/v1/admin/data-sources")
     assert response.status_code == 200
     body = response.json()
-    assert body["data_mode"] == "demo_seed"
-    statuses = {s["name"]: s["status"] for s in body["sources"]}
-    assert statuses["Ocean stress features"] == "demo"
-    assert statuses["GDELT Global Events"] == "not_connected"
+    assert body["data_mode"] == "live"
+    by_source = {s["source"]: s for s in body["sources"]}
+    assert set(by_source) >= {"noaa_crw", "open_meteo_marine", "noaa_gml_co2", "gdelt_doc", "propublica_nonprofits"}
+    for s in by_source.values():
+        assert s["last_success"] and s["rows"] > 0 and s["name"] and s["url"].startswith("https://")
+    # Partial failures stay visible next to the success.
+    assert by_source["noaa_crw"]["status"] == "partial" and "west_papua" in by_source["noaa_crw"]["last_error"]
+    assert by_source["noaa_gml_co2"]["status"] == "live" and by_source["noaa_gml_co2"]["last_error"] is None
 
 
 def test_solana_status_without_keypair(client) -> None:

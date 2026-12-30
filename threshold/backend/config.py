@@ -73,6 +73,23 @@ class Settings(BaseSettings):
     elevenlabs_api_key: str = ""
     elevenlabs_voice_id: str = "pNInz6obpgDQGcFmaJgB"  # Adam — deep, authoritative
 
+    # ── Real-data ingestion (backend/ingest) ───────────────────────────────
+    # Run ingestion in a background task after startup when the data is empty or
+    # stale. Off by default so a bare `uvicorn main:app` makes no network calls;
+    # the production deploy sets INGEST_ON_STARTUP=true. Tests keep it false.
+    ingest_on_startup: bool = False
+    # Data older than this (hours) is reported as data_mode "stale".
+    ingest_stale_hours: float = 48.0
+    # Days of history kept per source (CRW files hold decades).
+    ingest_history_days: int = 365
+    # GDELT asks clients to wait about 5 s between DOC API requests.
+    ingest_gdelt_delay_s: float = 5.0
+    # Folder with snapshot CSVs + manifest.json (default: threshold/data/snapshot).
+    snapshot_dir: str = ""
+    # Optional override of the CRW virtual station files per region:
+    # "great_barrier_reef:stationA|stationB,coral_triangle:stationC"
+    crw_stations: str = ""
+
     snowflake_account: str = ""
     snowflake_user: str = ""
     snowflake_password: str = ""
@@ -87,3 +104,7 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def snapshot_path() -> Path:
+    return Path(settings.snapshot_dir) if settings.snapshot_dir else REPO_ROOT / "data" / "snapshot"

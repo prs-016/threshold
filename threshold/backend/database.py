@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import urllib.parse
 from contextlib import contextmanager
 from typing import Any, Iterator, Optional
@@ -79,193 +80,315 @@ def session_scope() -> Iterator[Session]:
         db.close()
 
 
-def init_db() -> None:
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                """
-                CREATE TABLE IF NOT EXISTS app_meta (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                )
-                """
-            )
+# Columns that real sources may not cover. They must accept NULL: a missing
+# measurement is stored as NULL and never filled with a made-up value.
+NULLABLE_COLUMNS: dict[str, tuple[str, ...]] = {
+    "regions": (
+        "current_score", "days_to_threshold", "funding_gap", "population_affected",
+        "primary_driver", "trend_summary",
+    ),
+    "funding_rounds": ("cost_multiplier",),
+    "region_features": (
+        "sst_anomaly", "o2_current", "chlorophyll_anomaly", "co2_regional_ppm", "nitrate_anomaly",
+        "threshold_proximity_score", "dhw_current", "bleaching_alert_level", "active_situation_reports",
+    ),
+    "counterfactual_cases": ("prevention_cost", "recovery_cost", "cost_multiplier"),
+    "news_reports": ("body_summary", "urgency_score"),
+    "charity_registry": ("overall_score",),
+    "media_attention": ("severity_score", "normalized_attention_score", "attention_gap"),
+}
+
+_TABLES = (
+    """
+    CREATE TABLE IF NOT EXISTS app_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS regions (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        lat REAL NOT NULL,
+        lon REAL NOT NULL,
+        current_score REAL,
+        days_to_threshold INTEGER,
+        funding_gap REAL,
+        primary_threat TEXT NOT NULL,
+        alert_level TEXT NOT NULL,
+        population_affected INTEGER,
+        primary_driver TEXT,
+        trend_summary TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS funding_rounds (
+        id TEXT PRIMARY KEY,
+        region_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        target_amount REAL NOT NULL,
+        raised_amount REAL NOT NULL,
+        status TEXT NOT NULL,
+        deadline TEXT NOT NULL,
+        cost_multiplier REAL,
+        partner_ein TEXT,
+        FOREIGN KEY(region_id) REFERENCES regions(id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS region_features (
+        region_id TEXT NOT NULL,
+        date TEXT NOT NULL,
+        sst_anomaly REAL,
+        o2_current REAL,
+        chlorophyll_anomaly REAL,
+        co2_regional_ppm REAL,
+        nitrate_anomaly REAL,
+        threshold_proximity_score REAL,
+        scientific_event_flag INTEGER NOT NULL DEFAULT 0,
+        active_situation_reports INTEGER,
+        dhw_current REAL,
+        bleaching_alert_level REAL,
+        PRIMARY KEY (region_id, date),
+        FOREIGN KEY(region_id) REFERENCES regions(id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS counterfactual_cases (
+        case_id TEXT PRIMARY KEY,
+        region_id TEXT NOT NULL,
+        event_name TEXT NOT NULL,
+        year_crossed INTEGER NOT NULL,
+        prevention_cost REAL,
+        recovery_cost REAL,
+        cost_multiplier REAL,
+        early_warning_date TEXT,
+        threshold_crossed_date TEXT,
+        data_source TEXT,
+        FOREIGN KEY(region_id) REFERENCES regions(id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS news_reports (
+        id TEXT PRIMARY KEY,
+        region_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        source_type TEXT NOT NULL,
+        source_org TEXT NOT NULL,
+        date TEXT NOT NULL,
+        body_summary TEXT,
+        url TEXT NOT NULL,
+        urgency_score REAL,
+        disaster_type TEXT,
+        FOREIGN KEY(region_id) REFERENCES regions(id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS charity_registry (
+        ein TEXT PRIMARY KEY,
+        region_id TEXT,
+        name TEXT NOT NULL,
+        overall_score REAL,
+        financial_score REAL,
+        accountability_score REAL,
+        program_expense_ratio REAL,
+        active_regions TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS media_attention (
+        region_id TEXT PRIMARY KEY,
+        severity_score REAL,
+        normalized_attention_score REAL,
+        attention_gap REAL,
+        FOREIGN KEY(region_id) REFERENCES regions(id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS stripe_transactions (
+        payment_intent_id TEXT PRIMARY KEY,
+        amount_usd REAL NOT NULL,
+        donor_email_hash TEXT,
+        round_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS solana_transactions (
+        tx_hash TEXT PRIMARY KEY,
+        from_wallet TEXT NOT NULL,
+        to_wallet TEXT NOT NULL,
+        amount_usdc REAL NOT NULL,
+        memo TEXT NOT NULL,
+        round_id TEXT NOT NULL,
+        tranche INTEGER NOT NULL,
+        timestamp TEXT NOT NULL,
+        status TEXT NOT NULL
+    )
+    """,
+    # One row per ingestion source: when it last worked, its last error, rows written.
+    """
+    CREATE TABLE IF NOT EXISTS data_sources (
+        source TEXT PRIMARY KEY,
+        last_attempt TEXT,
+        last_success TEXT,
+        last_error TEXT,
+        rows INTEGER,
+        url TEXT
+    )
+    """,
+    # NOAA GML Mauna Loa daily mean CO2 (a global background value, not regional).
+    """
+    CREATE TABLE IF NOT EXISTS co2_daily (
+        date TEXT PRIMARY KEY,
+        ppm REAL NOT NULL,
+        source TEXT,
+        fetched_at TEXT
+    )
+    """,
+    # GDELT DOC 2.0 per-region daily article volume and average tone.
+    """
+    CREATE TABLE IF NOT EXISTS gdelt_daily (
+        region_id TEXT NOT NULL,
+        date TEXT NOT NULL,
+        article_count REAL,
+        total_articles REAL,
+        volume_intensity REAL,
+        avg_tone REAL,
+        source TEXT,
+        fetched_at TEXT,
+        PRIMARY KEY (region_id, date)
+    )
+    """,
+)
+
+# (table, column, SQL type) added to older databases. All nullable.
+_ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("regions", "primary_driver", "TEXT"),
+    ("regions", "trend_summary", "TEXT"),
+    ("regions", "data_coverage", "REAL"),
+    ("regions", "data_as_of", "TEXT"),
+    ("funding_rounds", "title", "TEXT NOT NULL DEFAULT ''"),
+    ("funding_rounds", "partner_ein", "TEXT"),
+    ("region_features", "scientific_event_flag", "INTEGER NOT NULL DEFAULT 0"),
+    ("region_features", "active_situation_reports", "INTEGER"),
+    ("region_features", "dhw_current", "REAL"),
+    ("region_features", "bleaching_alert_level", "REAL"),
+    ("region_features", "sst_c", "REAL"),
+    ("region_features", "hotspot", "REAL"),
+    ("region_features", "conflict_index", "REAL"),
+    ("region_features", "data_coverage", "REAL"),
+    ("region_features", "source", "TEXT"),
+    ("region_features", "fetched_at", "TEXT"),
+    ("counterfactual_cases", "early_warning_date", "TEXT"),
+    ("counterfactual_cases", "threshold_crossed_date", "TEXT"),
+    ("counterfactual_cases", "data_source", "TEXT"),
+    ("counterfactual_cases", "source_url", "TEXT"),
+    ("news_reports", "source_type", "TEXT NOT NULL DEFAULT 'reliefweb'"),
+    ("news_reports", "disaster_type", "TEXT"),
+    ("news_reports", "fetched_at", "TEXT"),
+    ("charity_registry", "financial_score", "REAL"),
+    ("charity_registry", "accountability_score", "REAL"),
+    ("charity_registry", "program_expense_ratio", "REAL"),
+    ("charity_registry", "active_regions", "TEXT"),
+    ("charity_registry", "verified", "INTEGER NOT NULL DEFAULT 0"),
+    ("charity_registry", "verified_name", "TEXT"),
+    ("charity_registry", "city", "TEXT"),
+    ("charity_registry", "state", "TEXT"),
+    ("charity_registry", "ruling_year", "INTEGER"),
+    ("charity_registry", "latest_revenue", "REAL"),
+    ("charity_registry", "latest_revenue_year", "INTEGER"),
+    ("charity_registry", "subsection_code", "INTEGER"),
+    ("charity_registry", "verification_error", "TEXT"),
+    ("charity_registry", "source", "TEXT"),
+    ("charity_registry", "fetched_at", "TEXT"),
+    ("media_attention", "article_count", "REAL"),
+    ("media_attention", "avg_tone", "REAL"),
+    ("media_attention", "window_days", "INTEGER"),
+    ("media_attention", "source", "TEXT"),
+    ("media_attention", "fetched_at", "TEXT"),
+    # "program" | "memo" | "mock"; NULL on rows written before this column existed.
+    ("solana_transactions", "record_type", "TEXT"),
+)
+
+
+def init_db(eng: Engine | None = None) -> None:
+    """Create tables, add missing columns and relax NOT NULL where real data can be missing."""
+    eng = eng or engine
+    with eng.begin() as conn:
+        for ddl in _TABLES:
+            conn.execute(text(ddl))
+        for table, column, sql_type in _ADDED_COLUMNS:
+            _ensure_column(conn, table, column, sql_type)
+    for table, columns in NULLABLE_COLUMNS.items():
+        make_columns_nullable(eng, table, columns)
+
+
+def _not_null_columns(conn: Any, table: str) -> set[str]:
+    return {row[1].lower() for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall() if row[3]}
+
+
+def make_columns_nullable(eng: Engine, table: str, columns: tuple[str, ...]) -> bool:
+    """Drop NOT NULL from ``columns`` of ``table``. Returns True when something changed.
+
+    SQLite cannot ALTER a column constraint, so the table is rebuilt the way the
+    SQLite docs describe (create new, copy rows, drop old, rename new) inside one
+    transaction. The new CREATE statement is the stored one with NOT NULL removed
+    from just those columns, so keys, defaults and foreign keys are kept. Other
+    databases use ALTER COLUMN ... DROP NOT NULL.
+    """
+    wanted = {c.lower() for c in columns}
+    if eng.dialect.name != "sqlite":
+        changed = False
+        for column in columns:
+            try:
+                with eng.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN {column} DROP NOT NULL"))
+                changed = True
+            except Exception as exc:  # pragma: no cover - depends on the server
+                logger.debug("DROP NOT NULL skipped for %s.%s: %s", table, column, exc)
+        return changed
+
+    with eng.connect() as conn:
+        to_relax = _not_null_columns(conn, table) & wanted
+        if not to_relax:
+            return False
+        create_sql = conn.execute(
+            text("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = :t"), {"t": table}
+        ).scalar()
+    if not create_sql:
+        return False
+
+    new_sql = create_sql
+    for column in to_relax:
+        new_sql = re.sub(
+            rf'([(,]\s*"?{re.escape(column)}"?\s+[A-Za-z]+)\s+NOT\s+NULL',
+            r"\1",
+            new_sql,
+            flags=re.IGNORECASE,
         )
-        conn.execute(
-            text(
-                """
-                CREATE TABLE IF NOT EXISTS regions (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    lat REAL NOT NULL,
-                    lon REAL NOT NULL,
-                    current_score REAL NOT NULL,
-                    days_to_threshold INTEGER NOT NULL,
-                    funding_gap REAL NOT NULL,
-                    primary_threat TEXT NOT NULL,
-                    alert_level TEXT NOT NULL,
-                    population_affected INTEGER NOT NULL,
-                    primary_driver TEXT NOT NULL,
-                    trend_summary TEXT NOT NULL
-                )
-                """
-            )
-        )
-        conn.execute(
-            text(
-                """
-                CREATE TABLE IF NOT EXISTS funding_rounds (
-                    id TEXT PRIMARY KEY,
-                    region_id TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    target_amount REAL NOT NULL,
-                    raised_amount REAL NOT NULL,
-                    status TEXT NOT NULL,
-                    deadline TEXT NOT NULL,
-                    cost_multiplier REAL NOT NULL,
-                    partner_ein TEXT,
-                    FOREIGN KEY(region_id) REFERENCES regions(id)
-                )
-                """
-            )
-        )
-        conn.execute(
-            text(
-                """
-                CREATE TABLE IF NOT EXISTS region_features (
-                    region_id TEXT NOT NULL,
-                    date TEXT NOT NULL,
-                    sst_anomaly REAL NOT NULL,
-                    o2_current REAL NOT NULL,
-                    chlorophyll_anomaly REAL NOT NULL,
-                    co2_regional_ppm REAL NOT NULL,
-                    nitrate_anomaly REAL NOT NULL,
-                    threshold_proximity_score REAL NOT NULL,
-                    scientific_event_flag INTEGER NOT NULL DEFAULT 0,
-                    active_situation_reports INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (region_id, date),
-                    FOREIGN KEY(region_id) REFERENCES regions(id)
-                )
-                """
-            )
-        )
-        conn.execute(
-            text(
-                """
-                CREATE TABLE IF NOT EXISTS counterfactual_cases (
-                    case_id TEXT PRIMARY KEY,
-                    region_id TEXT NOT NULL,
-                    event_name TEXT NOT NULL,
-                    year_crossed INTEGER NOT NULL,
-                    prevention_cost REAL NOT NULL,
-                    recovery_cost REAL NOT NULL,
-                    cost_multiplier REAL NOT NULL,
-                    early_warning_date TEXT,
-                    threshold_crossed_date TEXT,
-                    data_source TEXT,
-                    FOREIGN KEY(region_id) REFERENCES regions(id)
-                )
-                """
-            )
-        )
-        conn.execute(
-            text(
-                """
-                CREATE TABLE IF NOT EXISTS news_reports (
-                    id TEXT PRIMARY KEY,
-                    region_id TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    source_type TEXT NOT NULL,
-                    source_org TEXT NOT NULL,
-                    date TEXT NOT NULL,
-                    body_summary TEXT NOT NULL,
-                    url TEXT NOT NULL,
-                    urgency_score REAL NOT NULL,
-                    disaster_type TEXT,
-                    FOREIGN KEY(region_id) REFERENCES regions(id)
-                )
-                """
-            )
-        )
-        conn.execute(
-            text(
-                """
-                CREATE TABLE IF NOT EXISTS charity_registry (
-                    ein TEXT PRIMARY KEY,
-                    region_id TEXT,
-                    name TEXT NOT NULL,
-                    overall_score REAL NOT NULL,
-                    financial_score REAL,
-                    accountability_score REAL,
-                    program_expense_ratio REAL,
-                    active_regions TEXT
-                )
-                """
-            )
-        )
-        conn.execute(
-            text(
-                """
-                CREATE TABLE IF NOT EXISTS media_attention (
-                    region_id TEXT PRIMARY KEY,
-                    severity_score REAL NOT NULL,
-                    normalized_attention_score REAL NOT NULL,
-                    attention_gap REAL NOT NULL,
-                    FOREIGN KEY(region_id) REFERENCES regions(id)
-                )
-                """
-            )
-        )
-        conn.execute(
-            text(
-                """
-                CREATE TABLE IF NOT EXISTS stripe_transactions (
-                    payment_intent_id TEXT PRIMARY KEY,
-                    amount_usd REAL NOT NULL,
-                    donor_email_hash TEXT,
-                    round_id TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-        )
-        conn.execute(
-            text(
-                """
-                CREATE TABLE IF NOT EXISTS solana_transactions (
-                    tx_hash TEXT PRIMARY KEY,
-                    from_wallet TEXT NOT NULL,
-                    to_wallet TEXT NOT NULL,
-                    amount_usdc REAL NOT NULL,
-                    memo TEXT NOT NULL,
-                    round_id TEXT NOT NULL,
-                    tranche INTEGER NOT NULL,
-                    timestamp TEXT NOT NULL,
-                    status TEXT NOT NULL
-                )
-                """
-            )
-        )
-        _ensure_column(conn, "regions", "primary_driver", "TEXT NOT NULL DEFAULT ''")
-        _ensure_column(conn, "regions", "trend_summary", "TEXT NOT NULL DEFAULT ''")
-        _ensure_column(conn, "funding_rounds", "title", "TEXT NOT NULL DEFAULT ''")
-        _ensure_column(conn, "funding_rounds", "partner_ein", "TEXT")
-        _ensure_column(conn, "region_features", "scientific_event_flag", "INTEGER NOT NULL DEFAULT 0")
-        _ensure_column(conn, "region_features", "active_situation_reports", "INTEGER NOT NULL DEFAULT 0")
-        _ensure_column(conn, "region_features", "dhw_current", "REAL NOT NULL DEFAULT 0")
-        _ensure_column(conn, "region_features", "bleaching_alert_level", "REAL NOT NULL DEFAULT 0")
-        _ensure_column(conn, "counterfactual_cases", "early_warning_date", "TEXT")
-        _ensure_column(conn, "counterfactual_cases", "threshold_crossed_date", "TEXT")
-        _ensure_column(conn, "counterfactual_cases", "data_source", "TEXT")
-        _ensure_column(conn, "news_reports", "source_type", "TEXT NOT NULL DEFAULT 'reliefweb'")
-        _ensure_column(conn, "news_reports", "disaster_type", "TEXT")
-        _ensure_column(conn, "charity_registry", "financial_score", "REAL")
-        _ensure_column(conn, "charity_registry", "accountability_score", "REAL")
-        _ensure_column(conn, "charity_registry", "program_expense_ratio", "REAL")
-        _ensure_column(conn, "charity_registry", "active_regions", "TEXT")
-        # "program" | "memo" | "mock"; NULL on rows written before this column existed.
-        _ensure_column(conn, "solana_transactions", "record_type", "TEXT")
+    tmp = f"{table}__rebuild"
+    new_sql = re.sub(
+        rf'^\s*CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?"?{re.escape(table)}"?',
+        f"CREATE TABLE {tmp}",
+        new_sql,
+        count=1,
+        flags=re.IGNORECASE,
+    )
+    with eng.begin() as conn:
+        cols = [row[1] for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()]
+        col_list = ", ".join(f'"{c}"' for c in cols)
+        conn.execute(text(f"DROP TABLE IF EXISTS {tmp}"))
+        conn.execute(text(new_sql))
+        conn.execute(text(f"INSERT INTO {tmp} ({col_list}) SELECT {col_list} FROM {table}"))
+        conn.execute(text(f"DROP TABLE {table}"))
+        conn.execute(text(f"ALTER TABLE {tmp} RENAME TO {table}"))
+        remaining = _not_null_columns(conn, table) & wanted
+        if remaining:
+            raise RuntimeError(f"Could not relax NOT NULL on {table}: {sorted(remaining)}")
+    logger.info("Rebuilt %s to allow NULL in %s", table, sorted(to_relax))
+    return True
 
 
 def _upsert_app_meta(conn: Any, key: str, value: str) -> None:
@@ -330,3 +453,45 @@ def check_db_connection() -> bool:
     except Exception as exc:
         logger.warning("Database health check failed: %s", exc)
         return False
+
+
+def set_app_meta(eng: Engine, key: str, value: str) -> None:
+    with eng.begin() as conn:
+        _upsert_app_meta(conn, key, value)
+
+
+def _parse_utc(value: Optional[str]):
+    from datetime import datetime, timezone
+
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def compute_data_mode(db: Session) -> str:
+    """"live" when real data was ingested within INGEST_STALE_HOURS, "stale" when older,
+    "empty" when no measurements have been stored yet."""
+    from datetime import datetime, timezone
+
+    try:
+        has_rows = db.execute(
+            text(
+                "SELECT 1 FROM region_features WHERE sst_c IS NOT NULL OR sst_anomaly IS NOT NULL "
+                "OR dhw_current IS NOT NULL OR threshold_proximity_score IS NOT NULL LIMIT 1"
+            )
+        ).fetchone()
+    except Exception:
+        return "empty"
+    if not has_rows:
+        return "empty"
+    refreshed = _parse_utc(get_last_data_refresh(db))
+    if refreshed is None:
+        return "stale"
+    age_hours = (datetime.now(timezone.utc) - refreshed).total_seconds() / 3600.0
+    return "live" if age_hours <= settings.ingest_stale_hours else "stale"

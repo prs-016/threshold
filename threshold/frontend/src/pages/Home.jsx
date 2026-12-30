@@ -1,18 +1,20 @@
 import { Activity, Database } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
 
+import { DataSourcesHud } from "../components/DataSources";
 import RiskCard from "../components/RiskCard/RiskCard";
 import WarRoomGlobe from "../components/Globe/WarRoomGlobe";
 import { useRegions } from "../hooks";
 import { useRiskAssessment } from "../hooks/useRiskAssessment";
 import { api } from "../utils/api";
+import { formatScore, isNum } from "../utils/format";
 
-const STATUS_DOT = {
-  live:          "bg-teal-light animate-pulse",
-  grounded:      "bg-teal-light animate-pulse",
-  snowflake:     "bg-blue-400 animate-pulse",
-  not_configured:"bg-grey-dark",
-};
+/** Highest-scoring region; regions with no data (null score) never count. */
+export function mostCritical(regions) {
+  return (regions || [])
+    .filter((r) => isNum(r.threshold_proximity_score))
+    .sort((a, b) => Number(b.threshold_proximity_score) - Number(a.threshold_proximity_score))[0] ?? null;
+}
 
 export default function Home() {
   const { regions } = useRegions();
@@ -27,9 +29,8 @@ export default function Home() {
     return () => { active = false; };
   }, []);
 
-  const critical = [...regions].sort(
-    (a, b) => (b.threshold_proximity_score || 0) - (a.threshold_proximity_score || 0)
-  )[0];
+  const critical = mostCritical(regions);
+  const scoredCount = regions.filter((r) => isNum(r.threshold_proximity_score)).length;
 
   const handleAssess = useCallback(
     (lat, lng) => {
@@ -99,28 +100,20 @@ export default function Home() {
           <div className="rounded-xl border border-grey-dark/60 bg-black/40 px-4 py-3 backdrop-blur-md min-w-[220px]">
             <div className="flex items-center gap-1.5 mb-2">
               <Database className="w-3 h-3 text-teal-light" />
-              <span className="text-[10px] uppercase tracking-[0.25em] text-teal-light font-mono">Live Data Feeds</span>
+              <span className="text-[10px] uppercase tracking-[0.25em] text-teal-light font-mono">Data Sources</span>
             </div>
             {dataSources ? (
-              <div className="space-y-1.5">
-                {dataSources.sources.map((src, i) => (
-                  <div key={src.name ?? i} className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${STATUS_DOT[src.status] || "bg-grey-mid"}`} />
-                      <span className="font-mono text-[10px] text-white truncate">{src.name}</span>
-                    </div>
-                    <span className="font-mono text-[10px] text-grey-mid shrink-0">
-                      {src.rows != null ? src.rows.toLocaleString() : src.status}
-                    </span>
-                  </div>
-                ))}
-                <div className="mt-2 pt-2 border-t border-grey-dark/50 font-mono text-[9px] text-grey-dark">
-                  {dataSources.snowflake_database ? `Snowflake · ${dataSources.snowflake_database} · ` : ""}
-                  {regions.length} regions
-                </div>
-              </div>
+              <DataSourcesHud
+                sources={dataSources.sources}
+                regionCount={regions.length}
+                scoredCount={scoredCount}
+                lastRefresh={dataSources.last_data_refresh}
+              />
             ) : (
-              <div className="mt-0.5 font-mono text-xl text-white">{regions.length} regions</div>
+              <div className="mt-0.5 font-mono text-xl text-white">
+                {regions.length} regions
+                {regions.length > 0 && <div className="text-[10px] text-grey-mid">{scoredCount} with measured data</div>}
+              </div>
             )}
           </div>
 
@@ -129,7 +122,7 @@ export default function Home() {
             <div className="rounded-xl border border-orange/30 bg-black/40 px-4 py-3 text-right backdrop-blur-md">
               <div className="text-[10px] uppercase tracking-[0.25em] text-grey-mid">Peak score</div>
               <div className="mt-0.5 font-mono text-xl text-orange">
-                {Number(critical.threshold_proximity_score || 0).toFixed(1)}
+                {formatScore(critical.threshold_proximity_score)}
                 <span className="ml-1 text-sm text-grey-mid">/10</span>
               </div>
             </div>
@@ -158,6 +151,7 @@ export default function Home() {
             loadingQuick={loadingQuick}
             loadingEnrich={loadingEnrich}
             onClose={handleClose}
+            regions={regions}
           />
         </div>
       )}

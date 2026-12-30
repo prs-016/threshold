@@ -14,6 +14,7 @@ services:
         required: false
     environment:
       PORT: "8000"
+      INGEST_ON_STARTUP: "${INGEST_ON_STARTUP:-true}"
       # CORS defaults already allow http://localhost:3000 and :5173.
     healthcheck:
       test:

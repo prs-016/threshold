@@ -32,6 +32,15 @@ os.environ["SOLANA_AUTO_AIRDROP"] = "0"
 os.environ["DEMO_MODE"] = "true"
 os.environ["CONTRIBUTE_RATE_LIMIT"] = "5"
 os.environ["TRUST_PROXY"] = "0"
+# Real-data ingestion: never at startup in tests, no GDELT politeness delay,
+# keep all fixture history, and an empty snapshot folder.
+os.environ["INGEST_ON_STARTUP"] = "false"
+os.environ["INGEST_GDELT_DELAY_S"] = "0"
+os.environ["INGEST_HISTORY_DAYS"] = "36500"
+os.environ["SNAPSHOT_DIR"] = str(Path(_TMP_DIR, "snapshot"))
+os.environ["CRW_STATIONS"] = ""
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 _REAL_CONNECT = socket.socket.connect
 
@@ -87,13 +96,79 @@ def no_network(monkeypatch):
     contribute_limiter.reset()
 
 
+def fixture_handler(request):
+    """httpx.MockTransport handler serving each source's fixture by URL.
+
+    - CRW: every station gets crw_vs_station.txt except "west_papua" (404)
+    - GDELT: Mekong artlist answers GDELT's plain-text error; artlist dates are
+      moved to today so the news feed's 30-day window keeps them
+    - ProPublica: EINs in propublica_orgs.json, 404 for the rest
+    """
+    import json
+    from datetime import date, timedelta
+
+    import httpx
+
+    host, path = request.url.host, request.url.path
+    if host == "coralreefwatch.noaa.gov":
+        if "west_papua" in path:
+            return httpx.Response(404, text="Not Found")
+        return httpx.Response(200, text=(FIXTURES / "crw_vs_station.txt").read_text())
+    if host == "marine-api.open-meteo.com":
+        return httpx.Response(200, json=json.loads((FIXTURES / "open_meteo_marine.json").read_text()))
+    if host == "gml.noaa.gov":
+        return httpx.Response(200, text=(FIXTURES / "co2_daily_mlo.csv").read_text())
+    if host == "api.gdeltproject.org":
+        mode = request.url.params.get("mode")
+        query = request.url.params.get("query", "")
+        if mode == "artlist":
+            if "Mekong" in query:
+                return httpx.Response(200, text=(FIXTURES / "gdelt_error.txt").read_text())
+            payload = json.loads((FIXTURES / "gdelt_artlist.json").read_text())
+            for i, art in enumerate(payload["articles"]):
+                art["seendate"] = f"{date.today() - timedelta(days=i):%Y%m%d}T090000Z"
+            return httpx.Response(200, json=payload)
+        return httpx.Response(200, text=(FIXTURES / f"gdelt_{mode}.json").read_text())
+    if host == "projects.propublica.org":
+        ein = path.rsplit("/", 1)[-1].removesuffix(".json")
+        orgs = json.loads((FIXTURES / "propublica_orgs.json").read_text())
+        if ein in orgs:
+            return httpx.Response(200, json=orgs[ein])
+        return httpx.Response(404, json={"error": "not found"})
+    raise AssertionError(f"unexpected outbound request in tests: {request.url}")
+
+
+def fixture_http_client():
+    import httpx
+
+    return httpx.Client(transport=httpx.MockTransport(fixture_handler), headers={"User-Agent": "threshold-ingest/1.0"})
+
+
 @pytest.fixture(scope="session")
 def client():
+    """App started on an empty DB, then filled by the real ingestion pipeline
+    from the fixtures above (mocked HTTP, no network)."""
     from fastapi.testclient import TestClient
+    from sqlalchemy import text
 
+    from database import engine
+    from ingest.runner import run_ingestion
     from main import app
 
     with TestClient(app) as test_client:
+        with fixture_http_client() as http:
+            run_ingestion(engine, client=http, sleep=lambda _s: None)
+        # Test-only rows for funding-flow tests: a closed round, and money in two
+        # rounds so tranches can be disbursed. Not part of the app's data.
+        with engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO funding_rounds (id, region_id, title, target_amount, raised_amount, status, deadline,"
+                " cost_multiplier, partner_ein) VALUES ('round_baltic_sea_2025', 'baltic_sea', 'Closed test round',"
+                " 1000, 1000, 'closed', '2025-01-01', NULL, NULL) ON CONFLICT (id) DO NOTHING"
+            ))
+            conn.execute(text(
+                "UPDATE funding_rounds SET raised_amount = 50000 WHERE id IN ('round_arabian_sea', 'round_coral_triangle')"
+            ))
         yield test_client
 
 

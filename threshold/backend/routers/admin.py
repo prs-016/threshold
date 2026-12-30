@@ -4,25 +4,17 @@ import logging
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import inspect, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from config import settings
-from database import engine, get_app_meta, get_db
-from score_pipeline import gdelt_available
+from database import compute_data_mode, engine, get_db, get_last_data_refresh
 from security import require_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 admin_only = [Depends(require_admin)]
 
-
-def _has_table(name: str) -> bool:
-    try:
-        insp = inspect(engine)
-        return bool(insp.has_table(name.lower()) or insp.has_table(name))
-    except Exception:
-        return False
 
 _score_update_running = False
 
@@ -33,77 +25,100 @@ class RefreshResponse(BaseModel):
     result: dict | None = None
 
 
-@router.get("/data-sources", summary="Live data source statistics")
+def _source_status(row: dict) -> str:
+    from datetime import datetime, timezone
+
+    if not row.get("last_success"):
+        return "error" if row.get("last_error") else "never_run"
+    try:
+        ts = datetime.fromisoformat(str(row["last_success"]).replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        age_h = (datetime.now(timezone.utc) - ts).total_seconds() / 3600
+    except ValueError:
+        age_h = None
+    if row["source"].startswith("snapshot:"):
+        return "snapshot"
+    if age_h is not None and age_h > settings.ingest_stale_hours:
+        return "stale"
+    return "partial" if row.get("last_error") else "live"
+
+
+@router.get("/data-sources", summary="Real data sources: last success, last error and rows per source")
 def get_data_sources(db: Session = Depends(get_db)):
-    """
-    Returns row counts and status for every data source feeding THRESHOLD —
-    CalCOFI (Scripps), GDELT (Snowflake), and Gemini. Displayed in the
-    war-room HUD so judges can see the live data pipeline at a glance.
-    """
+    """One entry per ingestion source (backend/ingest), from the data_sources
+    table. Sources never run yet are listed with status "never_run"."""
+    from ingest.runner import SOURCE_INFO, SOURCES, is_running
+
+    stored = {row._mapping["source"]: dict(row._mapping) for row in db.execute(text("SELECT * FROM data_sources")).fetchall()}
+    keys = list(SOURCES) + sorted(k for k in stored if k not in SOURCES)
     sources = []
-
-    data_mode = get_app_meta(db, "data_mode")
-
-    # ── CalCOFI (Scripps IOC) — only present in the Snowflake deployment ───
-    if _has_table("CALCOFI_TSUNAMI_FEATURES"):
-        count = db.execute(text("SELECT COUNT(*) FROM CALCOFI_TSUNAMI_FEATURES")).scalar()
+    for key in keys:
+        base = key.split(":", 1)[-1]
+        info = SOURCE_INFO.get(base, {})
+        row = stored.get(key, {"source": key})
         sources.append({
-            "name": "CalCOFI Ocean Biometrics",
-            "provider": "Scripps Institution of Oceanography",
-            "storage": "Snowflake",
-            "rows": int(count or 0),
-            "status": "live",
-            "metrics": "Temp · O₂ · Salinity · Chlorophyll · Nitrate",
-        })
-    else:
-        count = db.execute(text("SELECT COUNT(*) FROM region_features")).scalar()
-        is_demo = data_mode == "demo_seed"
-        sources.append({
-            "name": "Ocean stress features",
-            "provider": "Synthetic demo seed (deterministic)" if is_demo else "Local database",
+            "source": key,
+            "name": info.get("name", key) + (" (snapshot)" if key.startswith("snapshot:") else ""),
+            "provider": info.get("provider"),
+            "metrics": info.get("metrics"),
+            "url": row.get("url") or info.get("url"),
             "storage": engine.dialect.name,
-            "rows": int(count or 0),
-            "status": "demo" if is_demo else "local",
-            "metrics": "SST · O₂ · Chlorophyll · DHW · CO₂",
+            "rows": row.get("rows"),
+            "status": _source_status(row),
+            "last_attempt": row.get("last_attempt"),
+            "last_success": row.get("last_success"),
+            "last_error": row.get("last_error"),
         })
-
-    # ── GDELT (Snowflake) ──────────────────────────────────────────────────
-    if gdelt_available(engine):
-        count = db.execute(text("SELECT COUNT(*) FROM GDELT")).scalar()
-        sources.append({
-            "name": "GDELT Global Events",
-            "provider": "GDELT Project",
-            "storage": "Snowflake",
-            "rows": int(count or 0),
-            "status": "live",
-            "metrics": "Conflict index · Goldstein scale · Media volume",
-        })
-    else:
-        sources.append({
-            "name": "GDELT Global Events",
-            "provider": "GDELT Project",
-            "storage": None,
-            "rows": None,
-            "status": "not_connected",
-            "metrics": "Conflict index (neutral 0.33 used when not connected)",
-        })
-
-    # ── Gemini API ─────────────────────────────────────────────────────────
-    sources.append({
-        "name": f"Gemini ({settings.gemini_model})",
-        "provider": "Google AI",
-        "storage": "API",
-        "rows": None,
-        "status": "grounded" if settings.gemini_api_key else "not_configured",
-        "metrics": "Grounded news search · Charity discovery",
-    })
-
     return {
         "sources": sources,
         "database": engine.dialect.name,
-        "data_mode": data_mode,
+        "data_mode": compute_data_mode(db),
+        "last_data_refresh": get_last_data_refresh(db),
+        "ingest_running": is_running(),
         "snowflake_database": settings.snowflake_database if engine.dialect.name == "snowflake" else None,
     }
+
+
+def _run_ingest_sync() -> dict:
+    from ingest.runner import IngestBusy, run_ingestion
+
+    try:
+        return run_ingestion(engine)
+    except IngestBusy as exc:
+        raise HTTPException(status_code=409, detail="Ingestion already running") from exc
+
+
+def _run_ingest_background() -> None:
+    from ingest.runner import IngestBusy, run_ingestion
+
+    try:
+        run_ingestion(engine)
+    except IngestBusy:
+        logger.info("Ingestion already running; background request skipped")
+    except Exception as exc:
+        logger.error("Background ingestion failed: %s", exc)
+
+
+@router.post(
+    "/ingest",
+    response_model=RefreshResponse,
+    tags=["admin"],
+    dependencies=admin_only,
+    responses={409: {"description": "Ingestion already running"}},
+)
+def trigger_ingest(background_tasks: BackgroundTasks, sync: bool = False) -> RefreshResponse:
+    """Fetch every real source (CRW, Open-Meteo, GML CO2, GDELT, ProPublica),
+    store it and rescore. Runs in the background unless ?sync=true."""
+    from ingest.runner import is_running
+
+    if sync:
+        result = _run_ingest_sync()
+        return RefreshResponse(status=result.get("status", "ok"), message="Ingestion finished.", result=result)
+    if is_running():
+        raise HTTPException(status_code=409, detail="Ingestion already running")
+    background_tasks.add_task(_run_ingest_background)
+    return RefreshResponse(status="accepted", message="Ingestion started in the background. See /admin/data-sources.")
 
 
 @router.get("/solana-status", summary="Server Solana keypair status and balance")
@@ -136,26 +151,22 @@ def get_solana_status():
 
 
 @router.post("/refresh-data", response_model=RefreshResponse, tags=["admin"], dependencies=admin_only)
-def trigger_data_refresh() -> RefreshResponse:
-    return RefreshResponse(
-        status="disabled",
-        message="The live ingestion pipeline is not part of this deployment. Use /admin/score-update to rescore.",
-    )
+def trigger_data_refresh(background_tasks: BackgroundTasks) -> RefreshResponse:
+    """Alias of POST /admin/ingest (background)."""
+    return trigger_ingest(background_tasks, sync=False)
 
 
 @router.post("/refresh-data/sync", response_model=RefreshResponse, tags=["admin"], dependencies=admin_only)
-def trigger_data_refresh_sync() -> RefreshResponse:
-    return RefreshResponse(
-        status="disabled",
-        message="The live ingestion pipeline is not part of this deployment. Use /admin/score-update to rescore.",
-    )
+def trigger_data_refresh_sync(background_tasks: BackgroundTasks) -> RefreshResponse:
+    """Alias of POST /admin/ingest?sync=true."""
+    return trigger_ingest(background_tasks, sync=True)
 
 
 @router.post("/score-update", response_model=RefreshResponse, tags=["admin"], dependencies=admin_only)
 def trigger_score_update(background_tasks: BackgroundTasks) -> RefreshResponse:
     """
-    Recompute threshold_proximity_score for all REGION_FEATURES rows using
-    IPCC/NOAA/EPA scientific thresholds + GDELT conflict signal from Snowflake.
+    Recompute threshold_proximity_score for all region_features rows from the
+    stored measurements (IPCC/NOAA/EPA thresholds, missing inputs skipped).
     Runs in the background.
     """
     global _score_update_running
@@ -176,7 +187,7 @@ def trigger_score_update(background_tasks: BackgroundTasks) -> RefreshResponse:
     background_tasks.add_task(_run)
     return RefreshResponse(
         status="accepted",
-        message="Score update started in background. Uses IPCC/NOAA/EPA thresholds; GDELT conflict signal when the table exists.",
+        message="Score update started in background. Uses IPCC/NOAA/EPA thresholds over the measured inputs.",
     )
 
 

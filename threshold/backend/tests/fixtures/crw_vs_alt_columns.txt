@@ -1,0 +1,6 @@
+Station: test (alternate column order)
+
+YYYY MM DD BAA DHW SSTA SST
+2026 11 01 3 9.10 1.25 29.40
+2026 11 02 4 9.80 1.40 29.55
+2026 11 03 4 10.20 -9999 29.60

@@ -29,9 +29,13 @@ services:
         - threshold/backend/**
         - threshold/ml/models/**
         - threshold/ml/saved_models/**
+        - threshold/data/**
         - threshold/.dockerignore
         - render.yaml
     envVars:
+      # Pull real data from NOAA, Open-Meteo, GDELT and ProPublica when the data is empty or stale.
+      - key: INGEST_ON_STARTUP
+        value: "true"
       - key: DEMO_MODE
         value: "true"
       - key: SOLANA_RPC_URL

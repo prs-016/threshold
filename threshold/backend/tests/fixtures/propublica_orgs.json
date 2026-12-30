@@ -1,0 +1,101 @@
+{
+ "521693387": {
+  "organization": {
+   "id": 521693387,
+   "ein": 521693387,
+   "strein": "52-1693387",
+   "name": "WORLD WILDLIFE FUND INC",
+   "careofname": null,
+   "address": "",
+   "city": "WASHINGTON",
+   "state": "DC",
+   "zipcode": "",
+   "subsection_code": 3,
+   "ntee_code": "C32",
+   "ruling_date": "1961-12-01",
+   "revenue_amount": 100000000,
+   "income_amount": 100000000
+  },
+  "filings_with_data": [
+   {
+    "tax_prd": 202306,
+    "tax_prd_yr": 2023,
+    "formtype": 0,
+    "totrevenue": 100000000
+   },
+   {
+    "tax_prd": 202206,
+    "tax_prd_yr": 2022,
+    "formtype": 0,
+    "totrevenue": 99999000
+   }
+  ],
+  "filings_without_data": []
+ },
+ "530242652": {
+  "organization": {
+   "id": 530242652,
+   "ein": 530242652,
+   "strein": "53-0242652",
+   "name": "THE NATURE CONSERVANCY",
+   "careofname": null,
+   "address": "",
+   "city": "ARLINGTON",
+   "state": "VA",
+   "zipcode": "",
+   "subsection_code": 3,
+   "ntee_code": "C32",
+   "ruling_date": "195405",
+   "revenue_amount": 200000000,
+   "income_amount": 200000000
+  },
+  "filings_with_data": [
+   {
+    "tax_prd": 202306,
+    "tax_prd_yr": 2023,
+    "formtype": 0,
+    "totrevenue": 200000000
+   },
+   {
+    "tax_prd": 202206,
+    "tax_prd_yr": 2022,
+    "formtype": 0,
+    "totrevenue": 199999000
+   }
+  ],
+  "filings_without_data": []
+ },
+ "521498708": {
+  "organization": {
+   "id": 521498708,
+   "ein": 521498708,
+   "strein": "52-1498708",
+   "name": "SOME OTHER ORGANIZATION NAME",
+   "careofname": null,
+   "address": "",
+   "city": "ARLINGTON",
+   "state": "VA",
+   "zipcode": "",
+   "subsection_code": 3,
+   "ntee_code": "C32",
+   "ruling_date": "1987-01-01",
+   "revenue_amount": 5000000,
+   "income_amount": 5000000
+  },
+  "filings_with_data": [
+   {
+    "tax_prd": 202306,
+    "tax_prd_yr": 2023,
+    "formtype": 0,
+    "totrevenue": 5000000
+   },
+   {
+    "tax_prd": 202206,
+    "tax_prd_yr": 2022,
+    "formtype": 0,
+    "totrevenue": 4999000
+   }
+  ],
+  "filings_without_data": []
+ }
+}

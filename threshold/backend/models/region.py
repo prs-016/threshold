@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Optional
 from pydantic import BaseModel, Field
 
-from ._types import DateStr
+from ._types import DateStr, OptionalDateStr
 
 
 class HealthResponse(BaseModel):
@@ -12,7 +12,11 @@ class HealthResponse(BaseModel):
     models_loaded: bool = Field(examples=[True])
     last_data_refresh: Optional[str] = Field(default=None, examples=["2026-04-18T20:10:00Z"])
     database: str = Field(default="sqlite", examples=["sqlite"])
-    data_mode: Optional[str] = Field(default=None, examples=["demo_seed"])
+    data_mode: Optional[str] = Field(
+        default=None,
+        description='"live" (ingested within INGEST_STALE_HOURS), "stale" (older) or "empty" (nothing ingested yet)',
+        examples=["live"],
+    )
 
 
 class RegionSummary(BaseModel):
@@ -20,25 +24,34 @@ class RegionSummary(BaseModel):
     name: str
     lat: float
     lon: float
-    threshold_proximity_score: float
-    days_to_threshold: int
-    funding_gap: float
+    threshold_proximity_score: Optional[float] = Field(default=None, description="null when the region has no measured data")
+    days_to_threshold: Optional[int] = None
+    funding_gap: Optional[float] = None
     primary_threat: str
-    alert_level: str
-    population_affected: int
-    primary_driver: str
+    alert_level: str = Field(description='critical | high | watch | normal | no_data')
+    population_affected: Optional[int] = None
+    primary_driver: Optional[str] = None
+    data_coverage: Optional[float] = Field(
+        default=None, description="0-1 share of the score's weight backed by measured inputs (null = no score)"
+    )
+    data_as_of: OptionalDateStr = None
 
 
 class RegionDetail(RegionSummary):
-    trend_summary: str
-    latest_sst_anomaly: float
-    latest_o2_current: float
-    latest_chlorophyll_anomaly: float
-    active_situation_reports: int
+    trend_summary: Optional[str] = None
+    latest_sst_c: Optional[float] = None
+    latest_sst_anomaly: Optional[float] = None
+    latest_o2_current: Optional[float] = None
+    latest_chlorophyll_anomaly: Optional[float] = None
+    active_situation_reports: Optional[int] = None
     latest_co2_ppm: Optional[float] = None
     latest_dhw: Optional[float] = None
     latest_bleaching_alert: Optional[float] = None
     latest_nitrate_anomaly: Optional[float] = None
+    latest_hotspot: Optional[float] = None
+    latest_conflict_index: Optional[float] = Field(default=None, description="GDELT news-tone proxy, 0-1")
+    data_source: Optional[str] = None
+    fetched_at: Optional[str] = None
 
 
 class TrajectoryPoint(BaseModel):
@@ -50,12 +63,12 @@ class TrajectoryPoint(BaseModel):
 
 class RegionTrajectory(BaseModel):
     region_id: str
-    days_to_threshold: int
-    crossing_date: DateStr
-    confidence_interval_low: int
-    confidence_interval_high: int
-    primary_driver: str
-    trajectory: list[TrajectoryPoint]
+    days_to_threshold: Optional[int] = None
+    crossing_date: OptionalDateStr = None
+    confidence_interval_low: Optional[int] = None
+    confidence_interval_high: Optional[int] = None
+    primary_driver: Optional[str] = None
+    trajectory: list[TrajectoryPoint] = []
 
 
 class StressSignalPoint(BaseModel):
@@ -67,21 +80,28 @@ class StressSignalPoint(BaseModel):
     nitrate_anomaly: Optional[float] = None
     threshold_proximity_score: Optional[float] = None
     scientific_event_flag: bool = False
-    active_situation_reports: int = 0
+    active_situation_reports: Optional[int] = None
     dhw_current: Optional[float] = None
     bleaching_alert_level: Optional[float] = None
+    sst_c: Optional[float] = None
+    hotspot: Optional[float] = None
+    conflict_index: Optional[float] = None
+    data_coverage: Optional[float] = None
+    source: Optional[str] = None
 
 
 class TriageItem(BaseModel):
     id: str
     name: str
-    current_score: float
-    days_to_threshold: int
-    funding_gap: float
+    current_score: Optional[float] = None
+    days_to_threshold: Optional[int] = None
+    funding_gap: Optional[float] = None
     threat_type: str
-    population_affected: int
-    impact_value: float
-    primary_driver: str
+    population_affected: Optional[int] = None
+    impact_value: Optional[float] = Field(default=None, description="funding_gap / population_affected; null without population data")
+    primary_driver: Optional[str] = None
+    alert_level: Optional[str] = None
+    data_coverage: Optional[float] = None
 
 
 class ScoreComponent(BaseModel):
@@ -93,10 +113,13 @@ class ScoreComponent(BaseModel):
 
 class RegionScore(BaseModel):
     region_id: str
-    threshold_proximity_score: float
+    threshold_proximity_score: Optional[float] = None
     method: str = Field(description="threshold_net when the PyTorch model ran, otherwise heuristic")
+    method_note: Optional[str] = Field(default=None, description="Why ThresholdNet was not used, or why there is no score")
     model_available: bool
     as_of: Optional[DateStr] = None
     window_days: int
     alert_level: str
+    data_coverage: float = Field(default=0.0, description="0-1 share of the score's weight backed by measured inputs")
+    missing_inputs: list[str] = []
     components: list[ScoreComponent] = []

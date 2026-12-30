@@ -9,6 +9,8 @@ from typing import Dict, List, Optional
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from score_pipeline import _days_from_score
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -44,19 +46,16 @@ try:  # torch is optional (large); install ml/requirements.txt to enable Thresho
 except Exception:
     TORCH_AVAILABLE = False
 
-# Feature order and fill values used when ThresholdNet was trained
-# (see ml/train_threshold_net.py FEATURE_COLS / FILL_VALUES).
+# Feature order used when ThresholdNet was trained (ml/train_threshold_net.py
+# FEATURE_COLS). ThresholdNet only runs when every one of these is measured
+# for every day of the window; missing values are never filled.
 THRESHOLD_NET_FEATURES = [
     "sst_anomaly", "o2_current", "dhw_current", "bleaching_alert_level",
     "co2_regional_ppm", "chlorophyll_anomaly", "nitrate_anomaly", "conflict_index",
 ]
-THRESHOLD_NET_FILL = {
-    "sst_anomaly": 0.0, "o2_current": 5.0, "dhw_current": 0.0, "bleaching_alert_level": 0.0,
-    "co2_regional_ppm": 415.0, "chlorophyll_anomaly": 0.0, "nitrate_anomaly": 0.0, "conflict_index": 0.33,
-}
 SCORE_WINDOW = 30
 
-# Threat names used by the seed/frontend mapped to cost-breakdown profiles.
+# Threat names used by the regions table/frontend mapped to cost-breakdown profiles.
 THREAT_ALIASES = {
     "thermal": "Coral Bleaching",
     "hypoxia": "Hypoxia",
@@ -155,6 +154,17 @@ class DemoModelRegistry:
             raise LookupError(region_id)
 
         region_map = region_row._mapping
+        if region_map["current_score"] is None:
+            # No measured data yet: no projection.
+            return {
+                "region_id": region_id,
+                "days_to_threshold": None,
+                "crossing_date": None,
+                "confidence_interval_low": None,
+                "confidence_interval_high": None,
+                "primary_driver": region_map["primary_driver"],
+                "trajectory": [],
+            }
 
         if self._forecaster is not None:
             try:
@@ -166,7 +176,7 @@ class DemoModelRegistry:
                         """
                         SELECT date, threshold_proximity_score
                         FROM region_features
-                        WHERE region_id = :region_id
+                        WHERE region_id = :region_id AND threshold_proximity_score IS NOT NULL
                         ORDER BY date DESC
                         LIMIT 180
                         """
@@ -206,7 +216,7 @@ class DemoModelRegistry:
     def _simple_trajectory(self, region_id: str, mapping) -> dict:
         today = date.today()
         base_score = float(mapping["current_score"])
-        days_to_threshold = int(mapping["days_to_threshold"])
+        days_to_threshold = int(mapping["days_to_threshold"] or _days_from_score(base_score))
         trajectory = []
         for step in range(0, 12):
             projected_date = today + timedelta(days=step * 30)
@@ -254,62 +264,62 @@ class DemoModelRegistry:
     }
 
     def counterfactual_estimate(self, db: Session, region_id: str) -> dict:
+        """Prevention vs recovery cost, only when a sourced case cost exists.
+
+        Costs come from counterfactual_cases rows that carry prevention and
+        recovery figures (with a source_url). Without one, the estimate is
+        reported as unavailable instead of being invented.
+        """
         region_row = db.execute(
-            text("SELECT name, current_score, primary_threat, funding_gap FROM regions WHERE id = :region_id"),
+            text("SELECT name, current_score, primary_threat FROM regions WHERE id = :region_id"),
             {"region_id": region_id},
         ).fetchone()
         if region_row is None:
             raise LookupError(region_id)
         mapping = region_row._mapping
         region_name = mapping["name"]
-        current_score = float(mapping["current_score"])
         primary_threat = mapping["primary_threat"]
-        funding_gap = float(mapping["funding_gap"] or 0)
 
-        # Pull real historical cases for this region to anchor cost estimates
-        case_rows = db.execute(
+        case = db.execute(
             text("""
-                SELECT prevention_cost, recovery_cost, cost_multiplier, year_crossed, event_name
+                SELECT prevention_cost, recovery_cost, year_crossed, event_name, source_url
                 FROM counterfactual_cases
-                WHERE region_id = :region_id
+                WHERE region_id = :region_id AND prevention_cost IS NOT NULL AND recovery_cost IS NOT NULL
                 ORDER BY year_crossed DESC
-                LIMIT 3
+                LIMIT 1
             """),
             {"region_id": region_id},
-        ).fetchall()
+        ).fetchone()
+        if case is None:
+            return {
+                "region_id": region_id,
+                "region_name": region_name,
+                "available": False,
+                "note": "No sourced prevention/recovery cost figures for this region yet.",
+            }
 
-        if case_rows:
-            # Anchor on most recent real case, scale by current score
-            latest = case_rows[0]._mapping
-            scale = 1 + (current_score - 5.0) * 0.15
-            prevention_cost = round(float(latest["prevention_cost"]) * scale, 2)
-            recovery_cost = round(float(latest["recovery_cost"]) * scale, 2)
-            cost_multiplier = round(recovery_cost / max(prevention_cost, 1), 2)
-            anchor_note = f"Anchored on {latest['event_name']} ({latest['year_crossed']})"
-        else:
-            fallback_gap = funding_gap if funding_gap > 0 else 4500000.0
-            prevention_cost = round(fallback_gap * 0.4, 2)
-            recovery_cost = round(prevention_cost * (4 + current_score / 2), 2)
-            cost_multiplier = round(recovery_cost / max(prevention_cost, 1), 2)
-            anchor_note = primary_threat
-
+        latest = case._mapping
+        prevention_cost = round(float(latest["prevention_cost"]), 2)
+        recovery_cost = round(float(latest["recovery_cost"]), 2)
         profile = THREAT_ALIASES.get(str(primary_threat).lower(), primary_threat)
         bd = self._BREAKDOWN.get(profile, self._BREAKDOWN["Hypoxia"])
-        prev_keys = [k for k in bd if k != "fishery_loss" and "loss" not in k and "displacement" not in k]
-        rec_keys  = [k for k in bd if "loss" in k or "displacement" in k]
-
-        prevention_breakdown = {k: round(prevention_cost * bd[k], 2) for k in prev_keys}
-        recovery_breakdown   = {k: round(recovery_cost * bd[k], 2) for k in rec_keys}
-
+        prev_keys = [k for k in bd if "loss" not in k and "displacement" not in k]
+        rec_keys = [k for k in bd if "loss" in k or "displacement" in k]
         return {
             "region_id": region_id,
             "region_name": region_name,
+            "available": True,
+            "note": (
+                f"Costs from {latest['event_name']} ({latest['year_crossed']}); the breakdown splits them "
+                f"with THRESHOLD's {profile} profile (model shares, not reported line items)."
+            ),
             "prevention_cost_usd": prevention_cost,
             "recovery_cost_usd": recovery_cost,
-            "cost_multiplier": cost_multiplier,
-            "optimal_intervention_type": f"{primary_threat} resilience package — {anchor_note}",
-            "prevention_breakdown": prevention_breakdown,
-            "recovery_breakdown": recovery_breakdown,
+            "cost_multiplier": round(recovery_cost / max(prevention_cost, 1), 2),
+            "optimal_intervention_type": f"{primary_threat} resilience package",
+            "prevention_breakdown": {k: round(prevention_cost * bd[k], 2) for k in prev_keys},
+            "recovery_breakdown": {k: round(recovery_cost * bd[k], 2) for k in rec_keys},
+            "source_url": latest["source_url"],
         }
 
     # ------------------------------------------------------------------
@@ -332,19 +342,35 @@ class DemoModelRegistry:
         with torch.no_grad():
             return float(self._threshold_net(x, region_idx).item())
 
+    def threshold_net_ready(self, window: List[Dict[str, Optional[float]]]) -> tuple[bool, str]:
+        """ThresholdNet needs every feature on every day of a full window."""
+        if self._threshold_net is None:
+            reason = "torch not installed" if not TORCH_AVAILABLE else "ThresholdNet checkpoint not loaded"
+            return False, f"{reason}; using the scientific heuristic"
+        if len(window) < SCORE_WINDOW:
+            return False, f"ThresholdNet needs {SCORE_WINDOW} days of features, only {len(window)} stored; using the heuristic"
+        cols = self._threshold_net_meta.get("feature_cols") or THRESHOLD_NET_FEATURES
+        missing = sorted({c for row in window for c in cols if row.get(c) is None})
+        if missing:
+            return False, f"ThresholdNet needs every input; missing {', '.join(missing)}; using the heuristic"
+        return True, ""
+
     def score_region(self, db: Session, region_id: str) -> dict:
         """Score a region from its latest feature window.
 
-        method = "threshold_net" when torch + checkpoint are loaded, otherwise
-        "heuristic" (score_pipeline.score_from_features, IPCC/NOAA thresholds).
+        method = "threshold_net" when torch + checkpoint are loaded AND every
+        input is measured for the whole window; otherwise "heuristic"
+        (score_pipeline.score_from_features over the inputs that exist).
         """
-        from score_pipeline import NEUTRAL_CONFLICT, REGION_META, _alert_from_score, score_from_features
+        from score_pipeline import COMPONENT_LABELS, REGION_META, _alert_from_score, score_from_features
 
+        if db.execute(text("SELECT 1 FROM regions WHERE id = :rid"), {"rid": region_id}).fetchone() is None:
+            raise LookupError(region_id)
         rows = db.execute(
             text(
                 """
                 SELECT date, sst_anomaly, o2_current, dhw_current, bleaching_alert_level,
-                       co2_regional_ppm, chlorophyll_anomaly, nitrate_anomaly
+                       co2_regional_ppm, chlorophyll_anomaly, nitrate_anomaly, conflict_index
                 FROM region_features
                 WHERE region_id = :rid
                 ORDER BY date DESC
@@ -353,58 +379,68 @@ class DemoModelRegistry:
             ),
             {"rid": region_id, "window": SCORE_WINDOW},
         ).fetchall()
-        if not rows:
-            raise LookupError(region_id)
 
-        window: List[Dict[str, float]] = []
+        window: List[Dict[str, Optional[float]]] = []
         for row in reversed(rows):  # oldest first
             m = dict(row._mapping)
-            vec = {}
-            for col in THRESHOLD_NET_FEATURES:
-                value = m.get(col)
-                vec[col] = float(value) if value is not None else THRESHOLD_NET_FILL[col]
-            window.append(vec)
-        latest = window[-1]
-        as_of = rows[0]._mapping["date"]
+            window.append({col: (float(m[col]) if m.get(col) is not None else None) for col in THRESHOLD_NET_FEATURES})
+        latest = window[-1] if window else {col: None for col in THRESHOLD_NET_FEATURES}
+        as_of = rows[0]._mapping["date"] if rows else None
+        threat = REGION_META.get(region_id, {}).get("threat", "hypoxia")
 
-        method = "heuristic"
-        score: Optional[float] = None
-        if self._threshold_net is not None:
+        method, note, score = "heuristic", None, None
+        ready, why = self.threshold_net_ready(window)
+        if ready:
             try:
                 score = self._threshold_net_score(window, region_id)
                 method = "threshold_net"
             except Exception as exc:
                 logger.warning("ThresholdNet inference failed, using heuristic: %s", exc)
-                score = None
-        if score is None:
-            threat = REGION_META.get(region_id, {}).get("threat", "hypoxia")
-            score = score_from_features(
-                sst_anomaly=latest["sst_anomaly"],
-                o2_current=latest["o2_current"],
-                dhw=latest["dhw_current"],
-                alert=latest["bleaching_alert_level"],
-                co2_ppm=latest["co2_regional_ppm"],
-                chlor_anomaly=latest["chlorophyll_anomaly"],
-                nitrate_anomaly=latest["nitrate_anomaly"],
-                conflict_index=NEUTRAL_CONFLICT,
-                threat=threat,
-            )
+                note = "ThresholdNet inference failed; using the heuristic"
+        else:
+            note = why
 
-        score = round(min(10.0, max(0.0, float(score))), 3)
+        result = score_from_features(
+            sst_anomaly=latest["sst_anomaly"], o2_current=latest["o2_current"], dhw=latest["dhw_current"],
+            alert=latest["bleaching_alert_level"], co2_ppm=latest["co2_regional_ppm"],
+            chlor_anomaly=latest["chlorophyll_anomaly"], nitrate_anomaly=latest["nitrate_anomaly"],
+            conflict_index=latest["conflict_index"], threat=threat,
+        )
+        if score is None:
+            score = result.score
+            if score is None:
+                note = "No measured regional inputs stored for this region yet"
+        if score is not None:
+            score = round(min(10.0, max(0.0, float(score))), 3)
+
+        def fmt(value, pattern):
+            return pattern.format(value) if value is not None else "no data"
+
+        inputs = {
+            "sst_anomaly": "SST anomaly", "o2_current": "dissolved oxygen", "dhw_current": "degree heating weeks",
+            "bleaching_alert_level": "bleaching alert area", "co2_regional_ppm": "CO2",
+            "chlorophyll_anomaly": "chlorophyll anomaly", "nitrate_anomaly": "nitrate anomaly",
+            "conflict_index": "news-tone proxy",
+        }
         return {
             "region_id": region_id,
             "threshold_proximity_score": score,
             "method": method,
+            "method_note": note,
             "model_available": self._threshold_net is not None,
             "as_of": as_of,
             "window_days": len(window),
             "alert_level": _alert_from_score(score),
+            "data_coverage": 1.0 if method == "threshold_net" else result.coverage,
+            "missing_inputs": [label for col, label in inputs.items() if latest.get(col) is None],
             "components": [
-                {"key": "thermal", "label": "SST anomaly", "value": latest["sst_anomaly"], "detail": f"{latest['sst_anomaly']:+.2f} °C"},
-                {"key": "oxygen", "label": "Dissolved oxygen", "value": latest["o2_current"], "detail": f"{latest['o2_current']:.2f} ml/L"},
-                {"key": "heat_stress", "label": "Degree heating weeks", "value": latest["dhw_current"], "detail": f"{latest['dhw_current']:.1f} DHW"},
-                {"key": "acidification", "label": "Regional CO₂", "value": latest["co2_regional_ppm"], "detail": f"{latest['co2_regional_ppm']:.1f} ppm"},
-                {"key": "productivity", "label": "Chlorophyll anomaly", "value": latest["chlorophyll_anomaly"], "detail": f"{latest['chlorophyll_anomaly']:+.2f} mg/m³"},
+                {"key": "thermal", "label": COMPONENT_LABELS["sst"], "value": latest["sst_anomaly"], "detail": fmt(latest["sst_anomaly"], "{:+.2f} °C")},
+                {"key": "oxygen", "label": COMPONENT_LABELS["o2"], "value": latest["o2_current"], "detail": fmt(latest["o2_current"], "{:.2f} ml/L")},
+                {"key": "heat_stress", "label": COMPONENT_LABELS["dhw"], "value": latest["dhw_current"], "detail": fmt(latest["dhw_current"], "{:.1f} °C-weeks")},
+                {"key": "bleaching_alert", "label": COMPONENT_LABELS["alert"], "value": latest["bleaching_alert_level"], "detail": fmt(latest["bleaching_alert_level"], "level {:.0f}")},
+                {"key": "acidification", "label": COMPONENT_LABELS["co2"], "value": latest["co2_regional_ppm"], "detail": fmt(latest["co2_regional_ppm"], "{:.1f} ppm")},
+                {"key": "productivity", "label": "Chlorophyll anomaly", "value": latest["chlorophyll_anomaly"], "detail": fmt(latest["chlorophyll_anomaly"], "{:+.2f} mg/m³")},
+                {"key": "pressure", "label": COMPONENT_LABELS["conflict"], "value": latest["conflict_index"], "detail": fmt(latest["conflict_index"], "{:.2f} (proxy)")},
             ],
         }
 

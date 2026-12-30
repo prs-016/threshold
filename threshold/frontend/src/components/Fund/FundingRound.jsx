@@ -1,5 +1,5 @@
 import React from "react";
-import { formatMoney, titleCase } from "../../utils/format";
+import { formatMoney, formatMultiplier, isNum, titleCase } from "../../utils/format";
 
 // Fields come from FundingRoundSummary (backend/models/funding.py).
 // partner_name only exists on FundingRoundDetail, so it is optional here.
@@ -17,12 +17,12 @@ export default function FundingRound({ round, onContribute }) {
           <h3 className="mt-2 text-2xl font-semibold text-white">{round.title || round.region_name}</h3>
           {round.title && round.region_name && <div className="mt-1 text-sm text-grey-mid">{round.region_name}</div>}
         </div>
-        {round.cost_multiplier != null && (
+        {isNum(round.cost_multiplier) && (
           <div
             className="whitespace-nowrap rounded-full border border-orange/30 bg-orange/10 px-3 py-1 text-sm text-orange"
             title="Modeled recovery cost divided by prevention cost"
           >
-            {round.cost_multiplier}x cost multiplier
+            {formatMultiplier(round.cost_multiplier)} cost multiplier
           </div>
         )}
       </div>

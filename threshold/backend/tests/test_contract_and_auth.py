@@ -63,18 +63,16 @@ def test_seed_present_and_idempotent(client) -> None:
     from database import engine
     from seed import seed
 
+    tables = ("regions", "region_features", "counterfactual_cases", "charity_registry", "funding_rounds", "news_reports")
+
     def counts():
         with engine.connect() as conn:
-            return {
-                t: conn.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar()
-                for t in ("regions", "region_features", "counterfactual_cases", "charity_registry", "media_attention", "news_reports")
-            }
+            return {t: conn.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar() for t in tables}
 
     before = counts()
     assert before["regions"] == 8
-    assert before["region_features"] >= 8 * 90
-    assert before["charity_registry"] >= 1
-    assert seed(engine)["regions"] == 0  # second run inserts nothing
+    assert before["charity_registry"] == 6
+    assert seed(engine) == {"regions": 0, "funding_rounds": 0, "counterfactual_cases": 0, "charity_registry": 0}
     assert counts() == before
 
     with engine.connect() as conn:
@@ -84,14 +82,36 @@ def test_seed_present_and_idempotent(client) -> None:
     assert active == 8
 
 
-def test_seed_is_deterministic() -> None:
-    from datetime import date
+def test_seed_writes_only_reference_data(tmp_path) -> None:
+    """A fresh database gets regions, rounds (raised 0), unverified charities and
+    cost-free case events: no measurements, news, attention or scores."""
+    from sqlalchemy import create_engine
 
-    from seed import build_features
+    from database import init_db
+    from seed import seed
 
-    a = build_features("gulf_of_mexico", date(2026, 1, 1))
-    b = build_features("gulf_of_mexico", date(2026, 1, 1))
-    assert a == b and len(a) == 90
+    eng = create_engine(f"sqlite:///{tmp_path / 'seed.db'}")
+    init_db(eng)
+    counts = seed(eng)
+    assert counts == {"regions": 8, "funding_rounds": 8, "counterfactual_cases": 7, "charity_registry": 6}
+    with eng.connect() as conn:
+        for table in ("region_features", "news_reports", "media_attention", "co2_daily", "gdelt_daily"):
+            assert conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar() == 0, table
+        assert conn.execute(text("SELECT COUNT(*) FROM regions WHERE current_score IS NOT NULL OR population_affected IS NOT NULL")).scalar() == 0
+        assert conn.execute(text("SELECT SUM(raised_amount) FROM funding_rounds")).scalar() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM charity_registry WHERE verified = 1 OR overall_score IS NOT NULL")).scalar() == 0
+        assert conn.execute(text(
+            "SELECT COUNT(*) FROM counterfactual_cases WHERE prevention_cost IS NOT NULL OR recovery_cost IS NOT NULL "
+            "OR cost_multiplier IS NOT NULL OR source_url IS NOT NULL"
+        )).scalar() == 0
+    eng.dispose()
+
+
+def test_seed_module_has_no_random_generation() -> None:
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "seed.py").read_text()
+    assert "import random" not in source and "gauss" not in source
 
 
 # ── Gemini-free behaviour ──────────────────────────────────────────────────
@@ -139,15 +159,59 @@ def test_score_endpoint_uses_heuristic_without_torch(client) -> None:
     assert client.get("/api/v1/regions/nowhere/score").status_code == 404
 
 
-def test_score_endpoint_reports_threshold_net_when_loaded(client, monkeypatch) -> None:
+def test_score_endpoint_reports_coverage_and_missing_inputs(client) -> None:
+    body = client.get("/api/v1/regions/great_barrier_reef/score").json()
+    assert body["threshold_proximity_score"] is not None
+    assert 0 < body["data_coverage"] < 1
+    assert "dissolved oxygen" in body["missing_inputs"]
+    assert "torch not installed" in body["method_note"] or "ThresholdNet" in body["method_note"]
+
+    none = client.get("/api/v1/regions/baltic_sea/score").json()
+    assert none["threshold_proximity_score"] is None
+    assert none["alert_level"] == "no_data"
+    assert none["method_note"] == "No measured regional inputs stored for this region yet"
+
+
+def test_threshold_net_refuses_missing_features(client, monkeypatch) -> None:
+    """With a model loaded, missing O2/nitrate/chlorophyll -> heuristic, and it says why."""
     from services.ml_service import model_registry
 
     monkeypatch.setattr(model_registry, "_threshold_net", object())
     monkeypatch.setattr(model_registry, "_threshold_net_score", lambda window, rid: 6.25)
-    body = client.get("/api/v1/regions/baltic_sea/score").json()
-    assert body["method"] == "threshold_net"
-    assert body["threshold_proximity_score"] == 6.25
+    body = client.get("/api/v1/regions/great_barrier_reef/score").json()
+    assert body["method"] == "heuristic"
+    assert body["threshold_proximity_score"] != 6.25
+    assert "missing" in body["method_note"] and "o2_current" in body["method_note"]
     assert body["model_available"] is True
+
+
+def test_score_endpoint_reports_threshold_net_when_complete(client, monkeypatch) -> None:
+    from database import engine
+    from services.ml_service import model_registry
+
+    rows = [
+        {"d": f"2099-01-{i + 1:02d}", "v": 1.0 + i * 0.01} for i in range(30)
+    ]
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO region_features (region_id, date, sst_anomaly, o2_current, chlorophyll_anomaly, "
+                "co2_regional_ppm, nitrate_anomaly, dhw_current, bleaching_alert_level, conflict_index, "
+                "scientific_event_flag) VALUES ('arabian_sea', :d, :v, 4.0, 0.2, 425.0, 0.3, 1.0, 1.0, 0.4, 0)"
+            ),
+            rows,
+        )
+    try:
+        monkeypatch.setattr(model_registry, "_threshold_net", object())
+        monkeypatch.setattr(model_registry, "_threshold_net_score", lambda window, rid: 6.25)
+        body = client.get("/api/v1/regions/arabian_sea/score").json()
+        assert body["method"] == "threshold_net"
+        assert body["threshold_proximity_score"] == 6.25
+        assert body["data_coverage"] == 1.0
+        assert body["model_available"] is True
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM region_features WHERE date LIKE '2099-%'"))
 
 
 # ── auth ───────────────────────────────────────────────────────────────────
@@ -158,6 +222,8 @@ ADMIN_WRITES = [
     ("/api/v1/admin/refresh-data/sync", None),
     ("/api/v1/admin/score-update", None),
     ("/api/v1/admin/score-update/sync", None),
+    ("/api/v1/admin/ingest", None),
+    ("/api/v1/admin/ingest?sync=true", None),
 ]
 
 
@@ -208,13 +274,21 @@ def test_create_round_validation(client, admin_token) -> None:
     assert client.post("/api/v1/fund/rounds", json={**base, "target_amount": -5}, headers=headers).status_code == 422
 
 
-def test_admin_score_update_with_token_and_no_gdelt(client, admin_token) -> None:
+def test_admin_score_update_with_token(client, admin_token, monkeypatch) -> None:
     response = client.post("/api/v1/admin/score-update/sync", headers={"X-Admin-Token": admin_token})
     assert response.status_code == 200
     result = response.json()["result"]
-    assert result["gdelt_available"] is False
+    assert result["gdelt_available"] is True
     assert result["regions_updated"] == 8
-    assert client.post("/api/v1/admin/refresh-data", headers={"X-Admin-Token": admin_token}).status_code == 200
+    assert result["regions_scored"] == 6  # California Current and Baltic Sea have no scoreable inputs
+
+    import routers.admin as admin_router
+
+    started = []
+    monkeypatch.setattr(admin_router, "_run_ingest_background", lambda: started.append(True))
+    resp = client.post("/api/v1/admin/refresh-data", headers={"X-Admin-Token": admin_token})
+    assert resp.status_code == 200 and resp.json()["status"] == "accepted"
+    assert started == [True]
 
 
 # ── contribution validation ────────────────────────────────────────────────

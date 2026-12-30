@@ -2,7 +2,9 @@ import React from "react";
 import { ExternalLink } from "lucide-react";
 
 import { isSolanaSignature, solanaExplorerTxUrl } from "../../config";
-import { formatMoney } from "../../utils/format";
+import { formatMoney, formatMultiplier, isNum } from "../../utils/format";
+import CharityCard from "../shared/CharityCard";
+import SourceLink from "../shared/SourceLink";
 
 // Transactions follow FundTransaction (backend/models/transaction.py):
 // tx_hash, round_id, tranche, amount_usdc, timestamp, status, memo.
@@ -40,14 +42,19 @@ export default function ImpactRegistry({ impact = [], transactions = [], chariti
                   <div className="text-lg text-white">{item.event ?? item.event_name}</div>
                   <div className="mt-1 text-sm text-grey-mid">{item.region}</div>
                 </div>
-                {item.cost_multiplier != null && (
-                  <div className="font-mono text-xl text-teal-light">{item.cost_multiplier}x</div>
+                {isNum(item.cost_multiplier) && (
+                  <div className="font-mono text-xl text-teal-light">{formatMultiplier(item.cost_multiplier)}</div>
                 )}
               </div>
-              <div className="mt-3 text-sm text-grey-light">
-                Recovery cost: {formatMoney(item.recovery_cost_usd ?? item.recovery_cost)} vs prevention:{" "}
-                {formatMoney(item.prevention_cost_usd ?? item.prevention_cost)}
-              </div>
+              {isNum(item.recovery_cost_usd ?? item.recovery_cost) || isNum(item.prevention_cost_usd ?? item.prevention_cost) ? (
+                <div className="mt-3 text-sm text-grey-light">
+                  Recovery cost: {formatMoney(item.recovery_cost_usd ?? item.recovery_cost)} vs prevention:{" "}
+                  {formatMoney(item.prevention_cost_usd ?? item.prevention_cost)}
+                </div>
+              ) : (
+                <div className="mt-3 text-sm text-grey-mid">Cost estimates not sourced yet</div>
+              )}
+              <SourceLink url={item.source_url} className="mt-2" />
             </div>
           ))}
         </div>
@@ -92,11 +99,7 @@ export default function ImpactRegistry({ impact = [], transactions = [], chariti
           <div className="text-xs uppercase tracking-[0.28em] text-teal-light">Verified Partners</div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {charities.map((c, index) => (
-              <div key={c.ein ?? c.name ?? index} className="rounded-[20px] border border-teal/30 bg-teal/5 p-4">
-                <div className="text-sm font-semibold text-white">{c.name}</div>
-                {c.overall_score != null && <div className="mt-2 text-sm text-grey-light">Score: {c.overall_score}</div>}
-                {c.ein && <div className="mt-2 font-mono text-xs text-grey-mid">EIN {c.ein}</div>}
-              </div>
+              <CharityCard key={c.ein ?? c.name ?? index} charity={c} compact />
             ))}
           </div>
         </div>

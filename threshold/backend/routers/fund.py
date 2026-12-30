@@ -63,7 +63,7 @@ def create_funding_round(
                 id, region_id, title, target_amount, raised_amount, status, deadline,
                 cost_multiplier, partner_ein
             ) VALUES (
-                :id, :region_id, :title, :target_amount, 0, 'active', :deadline, 1.0, :partner_ein
+                :id, :region_id, :title, :target_amount, 0, 'active', :deadline, NULL, :partner_ein
             )
             """
         ),

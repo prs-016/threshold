@@ -17,7 +17,10 @@ export default function useFundingRounds() {
         recovery_cost_usd: item.recovery_cost_usd ?? item.recovery_cost,
         prevention_cost_usd: item.prevention_cost_usd ?? item.prevention_cost,
         impact_score_delta:
-          item.impact_score_delta ?? Number(-(item.cost_multiplier / 10).toFixed(1)),
+          item.impact_score_delta ??
+          (item.cost_multiplier != null && Number.isFinite(Number(item.cost_multiplier))
+            ? Number(-(Number(item.cost_multiplier) / 10).toFixed(1))
+            : null),
       })),
   });
 
@@ -37,7 +40,7 @@ export default function useFundingRounds() {
     rounds: roundsState.data ?? [],
     impact: impactState.data ?? [],
     transactions: transactionsState.data ?? [],
-    transparency: transparencyState.data ?? { total_volume_usd: 0, total_transactions: 0, smart_contract_address: "" },
+    transparency: transparencyState.data ?? { total_volume_usd: null, total_transactions: null, smart_contract_address: "" },
     charities: charitiesState.data ?? [],
     loading:
       roundsState.loading ||

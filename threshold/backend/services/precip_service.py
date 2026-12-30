@@ -11,11 +11,12 @@ async def get_weather(lat: float, lon: float) -> dict:
             resp.raise_for_status()
             data = resp.json()
         except Exception:
+            # No reading: report unknown values instead of zeros that look real.
             return {
-                "rainfall_mm_last_48h": 0.0,
-                "soil_moisture_pct": 0.0,
-                "wind_speed_gust_ms": 0.0,
-                "temperature_c": 0.0,
+                "rainfall_mm_last_48h": None,
+                "soil_moisture_pct": None,
+                "wind_speed_gust_ms": None,
+                "temperature_c": None,
             }
 
     current = data.get("current", {})
@@ -24,20 +25,19 @@ async def get_weather(lat: float, lon: float) -> dict:
     # Rainfall over last 48h
     precip_array = hourly.get("precipitation", [])
     # past_days=2 gives 48 hours of historical data before zero hour
-    rainfall_mm = sum(precip_array[:48]) if precip_array else 0.0
+    precip_vals = [v for v in precip_array[:48] if v is not None]
+    rainfall_mm = round(sum(precip_vals), 2) if precip_vals else None
     
     # Soil moisture (latest/current)
     soil_moisture_array = hourly.get("soil_moisture_0_to_1cm", [])
-    soil_pct = soil_moisture_array[48] if len(soil_moisture_array) > 48 else (soil_moisture_array[-1] if soil_moisture_array else 0.0)
-    
-    wind_kmh = current.get("wind_gusts_10m", 0.0)
-    wind_ms = wind_kmh * (1000 / 3600)  # km/h to m/s
-    
-    temp_c = current.get("temperature_2m", 0.0)
+    soil_pct = soil_moisture_array[48] if len(soil_moisture_array) > 48 else (soil_moisture_array[-1] if soil_moisture_array else None)
+
+    wind_kmh = current.get("wind_gusts_10m")
+    temp_c = current.get("temperature_2m")
 
     return {
-        "rainfall_mm_last_48h": round(rainfall_mm, 2),
-        "soil_moisture_pct": round(max(0.0, min(1.0, soil_pct)), 3),
-        "wind_speed_gust_ms": round(wind_ms, 2),
-        "temperature_c": round(temp_c, 1),
+        "rainfall_mm_last_48h": rainfall_mm,
+        "soil_moisture_pct": round(max(0.0, min(1.0, soil_pct)), 3) if soil_pct is not None else None,
+        "wind_speed_gust_ms": round(wind_kmh * (1000 / 3600), 2) if wind_kmh is not None else None,  # km/h to m/s
+        "temperature_c": round(temp_c, 1) if temp_c is not None else None,
     }

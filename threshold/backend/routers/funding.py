@@ -44,7 +44,8 @@ def get_funding_gap_radar(db: Session = Depends(get_db)) -> list[FundingGapItem]
                 r.primary_threat AS threat_type,
                 r.population_affected,
                 r.primary_driver,
-                COALESCE(ma.attention_gap, r.current_score * 0.4) AS attention_gap,
+                r.data_coverage,
+                ma.attention_gap AS attention_gap,
                 ROUND(COALESCE(fr.raised / NULLIF(fr.target, 0), 0.0), 4) AS coverage_ratio
             FROM regions r
             LEFT JOIN media_attention ma ON ma.region_id = r.id
@@ -54,7 +55,7 @@ def get_funding_gap_radar(db: Session = Depends(get_db)) -> list[FundingGapItem]
                 WHERE status = 'active'
                 GROUP BY region_id
             ) fr ON fr.region_id = r.id
-            ORDER BY r.current_score DESC
+            ORDER BY (r.current_score IS NULL), r.current_score DESC, r.name
             """
         )
     ).fetchall()
@@ -73,7 +74,8 @@ def get_funding_rounds(db: Session = Depends(get_db)) -> list[FundingRoundSummar
             SELECT
                 fr.id, fr.region_id, r.name AS region_name, fr.title, fr.target_amount,
                 fr.raised_amount, fr.status, fr.deadline, fr.cost_multiplier,
-                r.primary_threat AS threat_type, fr.partner_ein, c.name AS partner_name
+                r.primary_threat AS threat_type, fr.partner_ein,
+                CASE WHEN c.verified = 1 THEN c.name END AS partner_name
             FROM funding_rounds fr
             JOIN regions r ON r.id = fr.region_id
             LEFT JOIN charity_registry c ON c.ein = fr.partner_ein
@@ -96,7 +98,8 @@ def get_funding_round(round_id: str, db: Session = Depends(get_db)) -> FundingRo
             SELECT
                 fr.id, fr.region_id, r.name AS region_name, fr.title, fr.target_amount,
                 fr.raised_amount, fr.status, fr.deadline, fr.cost_multiplier,
-                r.primary_threat AS threat_type, fr.partner_ein, c.name AS partner_name
+                r.primary_threat AS threat_type, fr.partner_ein,
+                CASE WHEN c.verified = 1 THEN c.name END AS partner_name
             FROM funding_rounds fr
             JOIN regions r ON r.id = fr.region_id
             LEFT JOIN charity_registry c ON c.ein = fr.partner_ein
@@ -298,9 +301,9 @@ def get_impact_registry(db: Session = Depends(get_db)) -> list[FundingImpactItem
     rows = db.execute(
         text(
             """
-            SELECT case_id, region_id, event_name, prevention_cost, recovery_cost, cost_multiplier
+            SELECT case_id, region_id, event_name, prevention_cost, recovery_cost, cost_multiplier, source_url
             FROM counterfactual_cases
-            ORDER BY cost_multiplier DESC
+            ORDER BY (cost_multiplier IS NULL), cost_multiplier DESC, year_crossed DESC
             """
         )
     ).fetchall()

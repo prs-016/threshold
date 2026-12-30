@@ -29,7 +29,18 @@ describe("page smoke tests (fetch mocked with backend-shaped data)", () => {
     expect(await screen.findByText("Great Barrier Reef")).toBeInTheDocument(); // critical anomaly badge
     await waitFor(() => expect(globe.factory).toHaveBeenCalled());
     expect(screen.queryByText(/could not start/)).not.toBeInTheDocument();
-    expect(await screen.findByText("CalCOFI")).toBeInTheDocument();
+    expect(await screen.findByText("NOAA Coral Reef Watch 5km virtual stations")).toBeInTheDocument();
+    expect(screen.getByText("2 of 3 regions scored", { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /All sources and links/ })).toHaveAttribute("href", "/sources");
+  });
+
+  it("Home's critical badge and peak score ignore regions with no data", async () => {
+    const noDataFirst = [routes["/api/v1/regions"][2], ...routes["/api/v1/regions"].slice(0, 2)];
+    vi.stubGlobal("fetch", makeFetch({ ...routes, "/api/v1/regions": noDataFirst }));
+    renderAt("/");
+    expect(await screen.findByText("Great Barrier Reef")).toBeInTheDocument();
+    expect(screen.getByText("8.4")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/NaN/);
   });
 
   it("Home destroys the globe on unmount", async () => {
@@ -46,7 +57,7 @@ describe("page smoke tests (fetch mocked with backend-shaped data)", () => {
     renderAt("/triage");
     expect(await screen.findByRole("heading", { name: "Triage Queue" })).toBeInTheDocument();
     expect(await screen.findByText("Gulf of Mexico")).toBeInTheDocument();
-    expect(screen.getByText("2 Regions")).toBeInTheDocument();
+    expect(screen.getByText("3 Regions")).toBeInTheDocument();
   });
 
   it("Region page renders the brief", async () => {
@@ -68,7 +79,8 @@ describe("page smoke tests (fetch mocked with backend-shaped data)", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderAt("/funding-gap");
     expect(await screen.findByRole("heading", { name: "The Funding Gap Radar" })).toBeInTheDocument();
-    expect(await screen.findByText("2 Regions")).toBeInTheDocument();
+    expect(await screen.findByText("3 Regions")).toBeInTheDocument();
+    expect(screen.getByText("2 with measured data")).toBeInTheDocument();
     const gapCalls = fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/api/v1/funding/gap"));
     expect(gapCalls).toHaveLength(1);
   });
@@ -78,6 +90,24 @@ describe("page smoke tests (fetch mocked with backend-shaped data)", () => {
     expect(await screen.findByRole("heading", { name: "THRESHOLD FUND" })).toBeInTheDocument();
     expect(await screen.findByText("Reef heat response")).toBeInTheDocument();
     expect(await screen.findByText("$50 USDC")).toBeInTheDocument();
+  });
+
+  it("Data sources page lists each source with status, rows and a safe link", async () => {
+    renderAt("/sources");
+    expect(await screen.findByRole("heading", { name: "Data sources" })).toBeInTheDocument();
+    expect(await screen.findAllByTestId("source-row")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: /Sources/ })).toHaveAttribute("href", "/sources");
+  });
+
+  it("Region page for a region with no data shows No data, never NaN or $0", async () => {
+    renderAt("/region/baltic_sea");
+    expect(await screen.findByRole("heading", { name: "Baltic Sea" })).toBeInTheDocument();
+    expect(await screen.findByTestId("stress-signals-empty")).toBeInTheDocument();
+    expect(screen.getByTestId("region-score")).toHaveTextContent("No data");
+    expect(screen.getByText("No measured data for this region yet")).toBeInTheDocument();
+    const text = document.body.textContent;
+    expect(text).not.toMatch(/NaN|undefined|null/);
+    expect(text).not.toMatch(/\$0(?![.\d])/);
   });
 
   it("unknown routes redirect home", async () => {
