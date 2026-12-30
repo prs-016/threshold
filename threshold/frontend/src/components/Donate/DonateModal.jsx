@@ -4,6 +4,7 @@ import { ExternalLink, Globe, Info, ShieldCheck, X } from "lucide-react";
 
 import { HAS_STRIPE, STRIPE_PUBLISHABLE_KEY, isSolanaSignature, solanaExplorerTxUrl } from "../../config";
 import { api } from "../../utils/api";
+import SolanaPayPanel from "./SolanaPayPanel";
 
 const PRESETS = ["25", "50", "100", "500"];
 
@@ -286,10 +287,14 @@ function CardPaymentForm({ roundId, amount, onDone }) {
 export default function DonateModal({ open, onClose, roundId, regionName }) {
   const [amount, setAmount] = useState("50");
   const [result, setResult] = useState(null);
+  const [method, setMethod] = useState("usd"); // "usd" (card or demo pledge) | "solana"
   useModalCss();
 
   useEffect(() => {
-    if (!open) setResult(null);
+    if (!open) {
+      setResult(null);
+      setMethod("usd");
+    }
   }, [open]);
 
   useEffect(() => {
@@ -358,7 +363,30 @@ export default function DonateModal({ open, onClose, roundId, regionName }) {
                 </div>
               </div>
 
-              {stripe ? (
+              <div className="mb-6 grid grid-cols-2 gap-3" aria-label="Payment method">
+                {[
+                  ["usd", stripe ? "Card (test mode)" : "Pledge in USD"],
+                  ["solana", "Pay with Solana (devnet USDC)"],
+                ].map(([key, label]) => (
+                  <button
+                    type="button"
+                    key={key}
+                    onClick={() => setMethod(key)}
+                    aria-pressed={method === key}
+                    className={`rounded-xl border px-3 py-3 text-xs font-semibold transition-all ${
+                      method === key
+                        ? "border-teal-light bg-teal-light/15 text-white"
+                        : "border-white/10 bg-white/5 text-grey-mid hover:border-white/30"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {method === "solana" ? (
+                <SolanaPayPanel roundId={roundId} amount={amount} onClose={onClose} />
+              ) : stripe ? (
                 <Elements stripe={stripe}>
                   <CardPaymentForm roundId={roundId} amount={amount} onDone={setResult} />
                 </Elements>

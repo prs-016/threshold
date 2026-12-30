@@ -65,3 +65,51 @@ Node client
 ``THRESHOLD_CHAIN_MODE=mock`` (the default) returns structured mock responses
 without credentials. ``THRESHOLD_CHAIN_MODE=devnet`` connects to the RPC URL
 and needs ``SOLANA_PROGRAM_ID`` and ``SOLANA_KEYPAIR_PATH``.
+
+Solana Pay donations (devnet USDC)
+----------------------------------
+
+Donors can pay a round in devnet USDC from any wallet that supports the
+`Solana Pay transfer request spec <https://docs.solanapay.com/spec>`_. The
+server never holds the donor's keys; the wallet builds and signs the transfer.
+
+``POST /api/v1/funding/rounds/{round_id}/solana-pay`` with ``{"amount_usd": 25}``
+  Validated like ``/contribute`` (round active, deadline not passed, amount > 0,
+  demo-mode cap) and rate limited with it (``CONTRIBUTE_RATE_LIMIT``). Stores a
+  pending donation with a fresh random ``reference`` pubkey and returns::
+
+      solana:<recipient>?amount=25&spl-token=<USDC mint>&reference=<reference>
+          &label=THRESHOLD&message=Donation%20to%20...&memo=threshold%3Actb_...
+
+  ``label``, ``message`` and ``memo`` are percent-encoded (UTF-8, like
+  ``encodeURIComponent``); the amount is a plain decimal with no exponent.
+  The recipient is ``SOLANA_PAY_RECIPIENT``, else the ``SOLANA_KEYPAIR`` signer.
+  The in-memory key used when ``SOLANA_KEYPAIR`` is empty does not count (its
+  tokens would be lost on restart), so with neither set the endpoint answers
+  409 ``Solana Pay not configured``. It also answers 409 unless
+  ``SOLANA_RPC_URL`` is devnet or a local validator.
+
+``GET /api/v1/funding/solana-pay/{reference}``
+  ``pending``, ``paid`` or ``expired``. While not paid, each call runs
+  ``getSignaturesForAddress(reference)`` (confirmed commitment) and, for each
+  successful confirmed signature, ``getTransaction`` (``jsonParsed``). A
+  transaction counts only if it succeeded, includes the reference key, and the
+  recipient's token balance for the USDC mint (``preTokenBalances`` /
+  ``postTokenBalances``) grew by exactly the requested base units. On the
+  first valid transfer the donation is marked paid with a conditional update
+  (so concurrent checks credit it once, and one transaction can pay only one
+  donation), ``raised_amount`` grows, the donor's signature is written to the
+  ledger with ``record_type`` ``solana_pay`` and its Explorer link, and the
+  contribution is recorded through the program or memo path with the payment
+  signature in the memo (``payment_tx``). The transparency total counts that
+  money once. ``check_error`` explains a failed check (RPC down, wrong amount).
+
+Requests expire 30 minutes after creation. A transfer that confirms after that
+is still credited when its status is checked, because the tokens did move.
+
+``backend/services/solana_pay.py`` holds the URL builder and the transfer
+checks as pure functions over RPC-shaped dicts; ``tests/test_solana_pay.py``
+tests them with a ``getTransaction`` fixture and mocks the RPC for the
+endpoints. The frontend draws the QR code with its own encoder
+(``frontend/src/utils/qr.js``: byte mode, level M, versions 1-40), tested
+module for module against reference matrices from an independent encoder.

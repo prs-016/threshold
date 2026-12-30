@@ -261,6 +261,30 @@ _TABLES = (
         PRIMARY KEY (region_id, date)
     )
     """,
+    # Solana Pay donation requests (devnet USDC). reference is the unique
+    # pubkey the donor's wallet adds to its transfer; status pending|paid|expired.
+    """
+    CREATE TABLE IF NOT EXISTS solana_pay_donations (
+        reference TEXT PRIMARY KEY,
+        round_id TEXT NOT NULL,
+        contribution_id TEXT NOT NULL,
+        amount_usd REAL NOT NULL,
+        amount_base_units INTEGER NOT NULL,
+        recipient TEXT NOT NULL,
+        mint TEXT NOT NULL,
+        label TEXT,
+        message TEXT,
+        memo TEXT,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        paid_at TEXT,
+        tx_signature TEXT UNIQUE,
+        payer TEXT,
+        record_tx_hash TEXT,
+        record_type TEXT
+    )
+    """,
 )
 
 # (table, column, SQL type) added to older databases. All nullable.

@@ -35,6 +35,11 @@ Funding and fund flows
 - ``POST /api/v1/funding/rounds/{round_id}/contribute``: demo pledge, or a
   Stripe test-mode payment when Stripe keys are set. Recorded on Solana devnet.
   Rate limited per client IP (``CONTRIBUTE_RATE_LIMIT``); 409 after the round deadline.
+- ``POST /api/v1/funding/rounds/{round_id}/solana-pay``: a Solana Pay transfer
+  request in devnet USDC (URL + reference); same checks and rate limit as
+  ``contribute``; 409 when Solana Pay is not configured or the RPC is not devnet.
+- ``GET /api/v1/funding/solana-pay/{reference}``: ``pending``, ``paid`` or
+  ``expired``; confirms the transfer on chain (see :doc:`blockchain`).
 - ``GET /api/v1/funding/impact``: outcomes of funded rounds.
 - ``POST /api/v1/fund/rounds``: create a funding round (**admin**).
 - ``POST /api/v1/fund/disburse/{round_id}/{tranche}``: release a tranche (**admin**).

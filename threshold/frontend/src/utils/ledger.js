@@ -1,7 +1,7 @@
 import { isSolanaSignature, solanaExplorerTxUrl } from "../config";
 
 // Rows follow GET /api/v1/fund/ledger:
-// { tx_hash, record_type: "program"|"memo"|"mock", on_chain, explorer_url,
+// { tx_hash, record_type: "program"|"memo"|"mock"|"solana_pay", on_chain, explorer_url,
 //   amount_usd | amount_usdc, round_id, kind, timestamp }
 
 export const RECORD_TYPE_LABELS = {
@@ -9,6 +9,7 @@ export const RECORD_TYPE_LABELS = {
   memo: "Solana memo",
   mock: "Local demo",
   onchain: "Solana devnet",
+  solana_pay: "Solana Pay (devnet USDC)",
 };
 
 /** Only link out to the real Solana Explorer, never to an arbitrary URL from the API. */

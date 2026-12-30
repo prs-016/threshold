@@ -153,7 +153,9 @@ def _round_or_404(db: Session, round_id: str):
     return row
 
 
-def _apply_contribution(db: Session, *, round_id: str, amount_usd: float, contribution_id: str) -> dict:
+def _apply_contribution(
+    db: Session, *, round_id: str, amount_usd: float, contribution_id: str, payment_tx: Optional[str] = None
+) -> dict:
     """Increase raised_amount and write the Solana transparency memo."""
     solana_record = solana_service.record(
         db,
@@ -162,6 +164,7 @@ def _apply_contribution(db: Session, *, round_id: str, amount_usd: float, contri
         tranche=0,
         kind="contribution",
         contribution_id=contribution_id,
+        payment_tx=payment_tx,
     )
     db.execute(
         text("UPDATE funding_rounds SET raised_amount = raised_amount + :amount WHERE id = :round_id"),

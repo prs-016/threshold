@@ -1,0 +1,192 @@
+{
+ "_comment": "Synthetic devnet Solana Pay USDC transfer (25 USDC), shaped like solana-py getTransaction(jsonParsed).to_json() and getSignaturesForAddress output. Keys are from fixed test seeds; not a real transaction.",
+ "payer": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+ "recipient": "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf",
+ "reference": "7v54NWdBtkjuAFJrLGsS2SXnuk8nKam81mZJeeYxVFi9",
+ "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+ "amount_base_units": 25000000,
+ "signatures_for_address": [
+  {
+   "signature": "3Nns8Y21vZhmg5wuUa2HoFWCHnF7FZeHup1A5BaW6roh9a8yrdUc59eAQbPYB35rC7xzfLyLjtNKXgqo1MPyM7uE",
+   "slot": 330000123,
+   "err": null,
+   "memo": "[30] threshold:ctb_0123456789abcdef",
+   "blockTime": 1767052800,
+   "confirmationStatus": "confirmed"
+  }
+ ],
+ "transaction": {
+  "slot": 330000123,
+  "transaction": {
+   "signatures": [
+    "3Nns8Y21vZhmg5wuUa2HoFWCHnF7FZeHup1A5BaW6roh9a8yrdUc59eAQbPYB35rC7xzfLyLjtNKXgqo1MPyM7uE"
+   ],
+   "message": {
+    "accountKeys": [
+     {
+      "pubkey": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+      "writable": true,
+      "signer": true,
+      "source": "transaction"
+     },
+     {
+      "pubkey": "8EiF91LJfbatqHRY3k2jp8dwrFY3yDQeEovpMDZnpJiP",
+      "writable": true,
+      "signer": false,
+      "source": "transaction"
+     },
+     {
+      "pubkey": "f5xag9qZ5qmEkt2MDrBQZENh9QV1orw3UyrqAg5wTc3",
+      "writable": true,
+      "signer": false,
+      "source": "transaction"
+     },
+     {
+      "pubkey": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "writable": false,
+      "signer": false,
+      "source": "transaction"
+     },
+     {
+      "pubkey": "7v54NWdBtkjuAFJrLGsS2SXnuk8nKam81mZJeeYxVFi9",
+      "writable": false,
+      "signer": false,
+      "source": "transaction"
+     },
+     {
+      "pubkey": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+      "writable": false,
+      "signer": false,
+      "source": "transaction"
+     },
+     {
+      "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "writable": false,
+      "signer": false,
+      "source": "transaction"
+     }
+    ],
+    "recentBlockhash": "EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N",
+    "instructions": [
+     {
+      "program": "spl-memo",
+      "programId": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+      "parsed": "threshold:ctb_0123456789abcdef",
+      "stackHeight": null
+     },
+     {
+      "program": "spl-token",
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "parsed": {
+       "info": {
+        "authority": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+        "destination": "f5xag9qZ5qmEkt2MDrBQZENh9QV1orw3UyrqAg5wTc3",
+        "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "source": "8EiF91LJfbatqHRY3k2jp8dwrFY3yDQeEovpMDZnpJiP",
+        "tokenAmount": {
+         "amount": "25000000",
+         "decimals": 6,
+         "uiAmount": 25.0,
+         "uiAmountString": "25"
+        }
+       },
+       "type": "transferChecked"
+      },
+      "stackHeight": null
+     }
+    ],
+    "addressTableLookups": []
+   }
+  },
+  "meta": {
+   "err": null,
+   "status": {
+    "Ok": null
+   },
+   "fee": 5000,
+   "preBalances": [
+    1000000000,
+    2039280,
+    2039280,
+    1461600,
+    0,
+    521498880,
+    934087680
+   ],
+   "postBalances": [
+    999995000,
+    2039280,
+    2039280,
+    1461600,
+    0,
+    521498880,
+    934087680
+   ],
+   "innerInstructions": [],
+   "logMessages": [
+    "Program MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr invoke [1]",
+    "Program log: Memo (len 30): \"threshold:ctb_0123456789abcdef\"",
+    "Program MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr success",
+    "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+    "Program log: Instruction: TransferChecked",
+    "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success"
+   ],
+   "preTokenBalances": [
+    {
+     "accountIndex": 1,
+     "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+     "uiTokenAmount": {
+      "uiAmount": 100.0,
+      "decimals": 6,
+      "amount": "100000000",
+      "uiAmountString": "100"
+     },
+     "owner": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    },
+    {
+     "accountIndex": 2,
+     "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+     "uiTokenAmount": {
+      "uiAmount": 5.0,
+      "decimals": 6,
+      "amount": "5000000",
+      "uiAmountString": "5"
+     },
+     "owner": "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf",
+     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    }
+   ],
+   "postTokenBalances": [
+    {
+     "accountIndex": 1,
+     "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+     "uiTokenAmount": {
+      "uiAmount": 75.0,
+      "decimals": 6,
+      "amount": "75000000",
+      "uiAmountString": "75"
+     },
+     "owner": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    },
+    {
+     "accountIndex": 2,
+     "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+     "uiTokenAmount": {
+      "uiAmount": 30.0,
+      "decimals": 6,
+      "amount": "30000000",
+      "uiAmountString": "30"
+     },
+     "owner": "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf",
+     "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    }
+   ],
+   "rewards": [],
+   "computeUnitsConsumed": 12000
+  },
+  "version": 0,
+  "blockTime": 1767052800
+ }
+}
