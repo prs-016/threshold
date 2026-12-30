@@ -220,6 +220,7 @@ The full list, with comments, is in
 | `DATABASE_URL` | backend | Defaults to SQLite in `threshold/backend` |
 | `SNOWFLAKE_*` | backend, scripts | Optional Snowflake warehouse |
 | `VITE_API_URL` | frontend | Backend URL, baked in at build time |
+| `INGEST_BACKTEST_HISTORY` | backend | `1` also stores each Coral Reef Watch station's full daily history (back to 1985) for the Backtest page. Default off |
 
 Never commit a real `.env`. `VITE_*` values end up in the browser, so they must
 never hold secrets.
@@ -331,6 +332,31 @@ signature, so anyone can re-check the tally. No email or name is collected.
 
 Env vars: `VOTING_REQUIRE_DONATION`, `VOTING_NONCE_RATE_LIMIT`. More:
 [threshold/docs/voting.rst](threshold/docs/voting.rst).
+
+## Backtest
+
+The **Backtest** page (`/backtest`) asks how much warning THRESHOLD's score
+would have given before past coral bleaching events. For each event in
+[`threshold/data/backtest_events.json`](threshold/data/backtest_events.json)
+(Great Barrier Reef 2016, 2017, 2020, 2022 and 2024; Southeast Asia 2010; each
+dated to the month the named agency reported it), the backend recomputes the
+daily score from NOAA Coral Reef Watch station history and reports the first
+day in the 180 days before onset that the score reached 5 (watch) and 7
+(critical), the lead time in days, the peak Degree Heating Weeks, and the daily
+series for a chart. Missing days stay missing and are counted.
+
+Station history is not stored by default, to keep startup light. Fill it once
+with `POST /api/v1/admin/ingest?backtest=true` (header `X-Admin-Token`), or
+`cd threshold/backend && python -m ingest --backtest`, or set
+`INGEST_BACKTEST_HISTORY=1` so every ingestion run keeps it. It goes into its
+own `region_history` table, so the live `region_features` table stays small.
+Until then the page shows "Run the backtest ingest". Endpoints:
+`GET /api/v1/backtest/cases` and `GET /api/v1/backtest/cases/{case_id}`.
+
+The backtest score uses the inputs that have daily history back to those
+years (SST anomaly, DHW and Bleaching Alert Area, about 68% of the thermal
+score's weight); each case reports that coverage. Event onsets have month
+precision, so lead times are approximate to within a few weeks.
 
 ## Credits
 

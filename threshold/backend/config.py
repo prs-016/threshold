@@ -96,6 +96,11 @@ class Settings(BaseSettings):
     # Optional override of the CRW virtual station files per region:
     # "great_barrier_reef:stationA|stationB,coral_triangle:stationC"
     crw_stations: str = ""
+    # Backtest (services/backtest.py): also keep every CRW station's full daily
+    # history (back to 1985) in the region_history table on each ingestion run.
+    # Off by default to keep startup light; POST /admin/ingest?backtest=true
+    # runs it once on demand.
+    ingest_backtest_history: bool = False
 
     # ── Ocean chemistry (backend/ingest/chlorophyll.py, calcofi.py) ─────────
     # NOAA CoastWatch ERDDAP griddap: satellite chlorophyll-a. The default

@@ -55,3 +55,6 @@
 
 /vote
   Content-Security-Policy: frame-ancestors 'self'
+
+/backtest
+  Content-Security-Policy: frame-ancestors 'self'

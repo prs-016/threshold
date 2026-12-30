@@ -1,0 +1,87 @@
+{
+  "description": "Reference dates for the THRESHOLD backtest (GET /api/v1/backtest/cases). Only coral heat-stress events in regions with a NOAA Coral Reef Watch virtual station are listed. onset_date is the first day of the month in which the named agency reported the mass bleaching (month precision, not the first bleached colony); event_end_date is the end of the month(s) of the agency's surveys. source names the agency report; source_url stays null until a checked link is added.",
+  "window_days": 180,
+  "watch_score": 5.0,
+  "critical_score": 7.0,
+  "events": [
+    {
+      "case_id": "gbr_2016",
+      "counterfactual_case_id": "gbr_2016",
+      "region_id": "great_barrier_reef",
+      "event_name": "Great Barrier Reef mass bleaching (2016)",
+      "onset_date": "2016-03-01",
+      "event_end_date": "2016-04-30",
+      "date_precision": "month",
+      "onset_basis": "Mass bleaching recorded by aerial surveys in March-April 2016; the first day of March is used as onset.",
+      "source": "GBRMPA, Final report: 2016 coral bleaching event on the Great Barrier Reef",
+      "source_url": null
+    },
+    {
+      "case_id": "gbr_2017",
+      "counterfactual_case_id": null,
+      "region_id": "great_barrier_reef",
+      "event_name": "Great Barrier Reef mass bleaching (2017)",
+      "onset_date": "2017-03-01",
+      "event_end_date": "2017-03-31",
+      "date_precision": "month",
+      "onset_basis": "Second consecutive mass bleaching, confirmed by aerial surveys in March 2017; the first day of March is used as onset.",
+      "source": "GBRMPA reef health updates (2017)",
+      "source_url": null
+    },
+    {
+      "case_id": "gbr_2020",
+      "counterfactual_case_id": null,
+      "region_id": "great_barrier_reef",
+      "event_name": "Great Barrier Reef mass bleaching (2020)",
+      "onset_date": "2020-03-01",
+      "event_end_date": "2020-03-31",
+      "date_precision": "month",
+      "onset_basis": "Mass bleaching confirmed by GBRMPA aerial surveys in March 2020; the first day of March is used as onset.",
+      "source": "GBRMPA reef health updates (2020)",
+      "source_url": null
+    },
+    {
+      "case_id": "gbr_2022",
+      "counterfactual_case_id": null,
+      "region_id": "great_barrier_reef",
+      "event_name": "Great Barrier Reef mass bleaching (2022)",
+      "onset_date": "2022-03-01",
+      "event_end_date": "2022-03-31",
+      "date_precision": "month",
+      "onset_basis": "Mass bleaching confirmed by GBRMPA aerial surveys in March 2022; the first day of March is used as onset.",
+      "source": "GBRMPA reef health updates (2022)",
+      "source_url": null
+    },
+    {
+      "case_id": "gbr_2024",
+      "counterfactual_case_id": null,
+      "region_id": "great_barrier_reef",
+      "event_name": "Great Barrier Reef mass bleaching (2024)",
+      "onset_date": "2024-03-01",
+      "event_end_date": "2024-03-31",
+      "date_precision": "month",
+      "onset_basis": "Mass bleaching confirmed by GBRMPA in March 2024; the first day of March is used as onset.",
+      "source": "GBRMPA reef health updates (2024)",
+      "source_url": null
+    },
+    {
+      "case_id": "cor_2010",
+      "counterfactual_case_id": "cor_2010",
+      "region_id": "coral_triangle",
+      "event_name": "Southeast Asia coral bleaching (2010)",
+      "onset_date": "2010-05-01",
+      "event_end_date": "2010-06-30",
+      "date_precision": "month",
+      "onset_basis": "Widespread bleaching reported across Southeast Asian reefs from May 2010; the first day of May is used as onset. The region's configured CRW stations may sit away from the reefs that bleached most.",
+      "source": "NOAA Coral Reef Watch bleaching alerts and regional reef monitoring reports (2010)",
+      "source_url": null
+    }
+  ],
+  "not_backtested": [
+    {"case_id": "cal_2015", "reason": "California Current has no Coral Reef Watch reef station."},
+    {"case_id": "gom_2017", "reason": "A hypoxia (low oxygen) event; Coral Reef Watch measures heat stress, and no daily oxygen history is stored."},
+    {"case_id": "mek_2016", "reason": "A drought and saltwater-intrusion event; Coral Reef Watch heat stress does not measure it."},
+    {"case_id": "ben_2020", "reason": "A cyclone storm surge; Coral Reef Watch heat stress does not measure it."},
+    {"case_id": "bal_2018", "reason": "Baltic Sea has no Coral Reef Watch reef station."}
+  ]
+}

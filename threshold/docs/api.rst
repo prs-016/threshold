@@ -142,3 +142,31 @@ See :doc:`voting` for the signed message and the weight rule.
 - ``POST /api/v1/proposals/{proposal_id}/vote``: ``{wallet, option_id, nonce,
   issued, signature}`` (base58 ed25519 signature from the wallet's
   ``signMessage``).
+
+Backtest
+--------
+
+Reads ``region_history`` (full NOAA Coral Reef Watch station history, filled by
+the backtest ingest) and the reference event dates in
+``threshold/data/backtest_events.json``. Nothing is filled in: a case with no
+stored history reports ``status: "no_history"`` and null numbers.
+
+- ``GET /api/v1/backtest/cases``: ``{history_available, history_fetched_at,
+  history_rows, window_days, watch_score, critical_score, method, message,
+  cases, not_backtested}``. Each case has ``onset_date``, ``event_end_date``,
+  ``window_start`` (onset minus ``window_days``, 180), ``status`` (``ok``,
+  ``partial``, ``no_history`` or ``no_scores``), ``message``, ``watch`` and
+  ``critical`` (``{threshold, crossed, first_crossed, lead_days,
+  above_at_window_start}``), ``peak_dhw`` / ``peak_dhw_date``, ``peak_score``,
+  ``score_at_onset``, ``days_expected``, ``days_with_data``,
+  ``days_scored_before_onset``, ``mean_coverage``, ``stations``, ``source``
+  (agency report) and ``source_url`` (null until a checked link is added).
+  ``lead_days`` = onset minus the first day in the window with a score at or
+  above the level; ``above_at_window_start`` means the score was already there
+  on the window's first scored day, so the real lead is at least that long.
+- ``GET /api/v1/backtest/cases/{case_id}``: the same fields plus ``series``,
+  one entry per stored day from ``window_start`` to ``event_end_date``:
+  ``{date, score, dhw, baa, sst_anomaly, coverage}``. 404 for an unknown case.
+- ``POST /api/v1/admin/ingest?backtest=true`` (**admin**): an ingestion run
+  that also stores each station's full file in ``region_history`` (combine with
+  ``sync=true`` to wait). ``INGEST_BACKTEST_HISTORY=1`` does this on every run.

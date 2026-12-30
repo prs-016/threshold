@@ -20,7 +20,7 @@ from sqlalchemy.engine import Engine
 from config import settings
 from database import set_app_meta
 
-from . import calcofi, chlorophyll, co2, crw, gdelt, open_meteo, propublica, store
+from . import calcofi, chlorophyll, co2, crw, gdelt, history, open_meteo, propublica, store
 from .common import make_client, record_source, utc_now
 from .config import GDELT_QUERIES, GML_CO2_DAILY_URL, MARINE_POINTS, OPEN_METEO_URL, crw_stations
 
@@ -67,6 +67,12 @@ SOURCE_INFO = {
         "metrics": "Chlorophyll-a mg/m³ per composite · anomaly vs the same month in other years",
         "url": chlorophyll.dataset_url(),
     },
+    "noaa_crw_history": {
+        "name": "NOAA Coral Reef Watch full station history (backtest)",
+        "provider": "NOAA Coral Reef Watch",
+        "metrics": "Daily SST anomaly · Degree Heating Weeks · Bleaching Alert Area back to 1985 (region_history)",
+        "url": crw.CRW_VS_BASE_URL,
+    },
     calcofi.SOURCE: {
         "name": "CalCOFI bottle data (ERDDAP tabledap)",
         "provider": "CalCOFI / NOAA",
@@ -79,6 +85,8 @@ SOURCE_INFO = {
 @dataclass
 class Collected:
     crw: list[dict] = field(default_factory=list)            # per-station daily rows
+    crw_history: list[dict] = field(default_factory=list)    # full station files (backtest only)
+    backtest: bool = False
     open_meteo: list[dict] = field(default_factory=list)
     co2: list[dict] = field(default_factory=list)
     gdelt_daily: list[dict] = field(default_factory=list)
@@ -106,12 +114,16 @@ def collect(
     sources: Optional[Iterable[str]] = None,
     charity_eins: Optional[Iterable[str]] = None,
     sleep: Callable[[float], None] = time.sleep,
+    backtest: bool = False,
 ) -> Collected:
-    """Fetch and parse. Network errors are recorded per source, never raised."""
+    """Fetch and parse. Network errors are recorded per source, never raised.
+
+    ``backtest=True`` also keeps each CRW station's whole file (same download)
+    in ``crw_history`` for the region_history table."""
     wanted = set(sources or SOURCES)
     own_client = client is None
     client = client or make_client()
-    out = Collected()
+    out = Collected(backtest=backtest)
     since = date.today() - timedelta(days=settings.ingest_history_days)
     try:
         if crw.SOURCE in wanted:
@@ -119,7 +131,10 @@ def collect(
             for region_id, stations in crw_stations().items():
                 for station in stations:
                     try:
-                        out.crw.extend(crw.parse(crw.fetch(client, station), region_id, station, since=since))
+                        content = crw.fetch(client, station)
+                        if backtest:  # whole file, even when nothing is recent enough for the live table
+                            out.crw_history.extend(crw.parse(content, region_id, station))
+                        out.crw.extend(crw.parse(content, region_id, station, since=since))
                     except Exception as exc:
                         out.fail(crw.SOURCE, f"{station}: {_short(exc)}")
 
@@ -215,6 +230,16 @@ def store_all(engine: Engine, data: Collected, source_prefix: str = "") -> dict:
     if crw.SOURCE in data.attempted:
         n = store.write_crw(engine, data.crw, at)
         done(crw.SOURCE, n, n > 0)
+        if data.backtest:
+            n_hist = history.write_history(engine, data.crw_history, at)
+            info = SOURCE_INFO["noaa_crw_history"]
+            errors = "; ".join(data.errors.get(crw.SOURCE, []))[:500] or None
+            if n_hist > 0:
+                record_source(engine, "noaa_crw_history", rows=n_hist, error=errors, url=info["url"], at=at)
+                set_app_meta(engine, history.META_KEY, at)
+            else:
+                record_source(engine, "noaa_crw_history", error=errors or "no rows returned", url=info["url"], at=at)
+            summary["noaa_crw_history"] = {"rows": n_hist, "error": errors}
     if open_meteo.SOURCE in data.attempted:
         n = store.write_open_meteo(engine, data.open_meteo, at)
         done(open_meteo.SOURCE, n, n > 0)
@@ -272,8 +297,12 @@ def run_ingestion(
     client: Optional[httpx.Client] = None,
     sources: Optional[Iterable[str]] = None,
     sleep: Callable[[float], None] = time.sleep,
+    backtest: Optional[bool] = None,
 ) -> dict:
-    """Fetch, store and rescore. Raises IngestBusy if a run is already going."""
+    """Fetch, store and rescore. Raises IngestBusy if a run is already going.
+
+    ``backtest`` (default: INGEST_BACKTEST_HISTORY) also stores full CRW
+    station history in region_history."""
     if engine.dialect.name == "snowflake":
         return {"status": "skipped", "reason": "ingestion writes are not supported on the Snowflake backend"}
     if not _lock.acquire(blocking=False):
@@ -282,7 +311,9 @@ def run_ingestion(
         with engine.connect() as conn:
             eins = [row[0] for row in conn.execute(text("SELECT ein FROM charity_registry")).fetchall()]
         started = time.monotonic()
-        data = collect(client=client, sources=sources, charity_eins=eins or None, sleep=sleep)
+        if backtest is None:
+            backtest = settings.ingest_backtest_history
+        data = collect(client=client, sources=sources, charity_eins=eins or None, sleep=sleep, backtest=backtest)
         summary = store_all(engine, data)
         from score_pipeline import run_score_update
 

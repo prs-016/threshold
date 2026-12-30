@@ -19,6 +19,7 @@ const ImpactRoundPage = lazy(() => import("./pages/ImpactRoundPage"));
 
 const ComparePage = lazy(() => import("./pages/ComparePage"));
 const VotePage = lazy(() => import("./pages/VotePage"));
+const BacktestPage = lazy(() => import("./pages/BacktestPage"));
 // Embeddable NGO widget: its own small chunk, rendered without the app chrome.
 const EmbedPage = lazy(() => import("./pages/EmbedPage"));
 // Shareable donation receipt (no nav link; reached from the donate modal or a shared URL).
@@ -55,6 +56,7 @@ export function AppRoutes() {
             <Route path="/compare" element={<ComparePage />} />
             <Route path="/receipt/:receiptId" element={<ReceiptPage />} />
             <Route path="/vote" element={<VotePage />} />
+            <Route path="/backtest" element={<BacktestPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

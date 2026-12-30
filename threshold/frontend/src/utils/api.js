@@ -96,4 +96,7 @@ export const api = {
   getProposalResults: (id) => request(`/api/v1/proposals/${encodeURIComponent(id)}/results`),
   getVoteNonce: () => request("/api/v1/votes/nonce"),
   castVote: (proposalId, payload) => post(`/api/v1/proposals/${encodeURIComponent(proposalId)}/vote`, payload),
+  // Backtest: score lead times before past events (from stored CRW station history).
+  getBacktestCases: () => request("/api/v1/backtest/cases"),
+  getBacktestCase: (caseId) => request(`/api/v1/backtest/cases/${encodeURIComponent(caseId)}`),
 };

@@ -62,6 +62,29 @@ dates and source links NULL until a sourced figure is added).
   fetches each source once, parses it and prints row counts, the first rows
   and every error; exit code 1 on any failure.
 
+## Backtest history (`region_history`, `backtest_events.json`)
+
+The CRW virtual station files hold daily values back to 1985. The live table
+keeps `INGEST_HISTORY_DAYS` (365). With `INGEST_BACKTEST_HISTORY=1`,
+`POST /api/v1/admin/ingest?backtest=true` or `python -m ingest --backtest`, the
+whole file of every station is also stored in `region_history` (one row per
+region and day, stations combined as in the live table), and recorded as
+`noaa_crw_history` on the Sources page. Each row is scored with the same
+formula as the live table, over SST anomaly, DHW and Bleaching Alert Area only:
+the other inputs (O₂, nitrate, chlorophyll, CO₂, news tone) have no daily
+history back to the event years here, so those columns stay NULL and
+`data_coverage` shows the share of the weight measured (0.68 for reef regions).
+
+`backtest_events.json` lists the reference events: region, onset and end
+dates, how the onset was chosen (`onset_basis`), the agency report it comes
+from (`source`) and `source_url` (null until a checked link is added).
+Onsets have **month precision**: the first day of the month the agency
+reported mass bleaching, not the first bleached colony. Only heat-stress
+events in regions with a CRW station are listed; the other counterfactual
+cases are under `not_backtested` with the reason. The dates were written from
+the agencies' published reports without network access in this workspace;
+check them (and add `source_url`) when a link is in hand.
+
 ## Formats that still need a live check
 
 The parsers were written from each source's documentation and tested on

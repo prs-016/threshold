@@ -92,20 +92,20 @@ def get_data_sources(db: Session = Depends(get_db)):
     }
 
 
-def _run_ingest_sync() -> dict:
+def _run_ingest_sync(backtest: bool = False) -> dict:
     from ingest.runner import IngestBusy, run_ingestion
 
     try:
-        return run_ingestion(engine)
+        return run_ingestion(engine, backtest=backtest or None)
     except IngestBusy as exc:
         raise HTTPException(status_code=409, detail="Ingestion already running") from exc
 
 
-def _run_ingest_background() -> None:
+def _run_ingest_background(backtest: bool = False) -> None:
     from ingest.runner import IngestBusy, run_ingestion
 
     try:
-        run_ingestion(engine)
+        run_ingestion(engine, backtest=backtest or None)
     except IngestBusy:
         logger.info("Ingestion already running; background request skipped")
     except Exception as exc:
@@ -119,17 +119,23 @@ def _run_ingest_background() -> None:
     dependencies=admin_only,
     responses={409: {"description": "Ingestion already running"}},
 )
-def trigger_ingest(background_tasks: BackgroundTasks, sync: bool = False) -> RefreshResponse:
+def trigger_ingest(background_tasks: BackgroundTasks, sync: bool = False, backtest: bool = False) -> RefreshResponse:
     """Fetch every real source (CRW, Open-Meteo, GML CO2, GDELT, ProPublica),
-    store it and rescore. Runs in the background unless ?sync=true."""
+    store it and rescore. Runs in the background unless ?sync=true.
+
+    ?backtest=true also stores each CRW station's full daily history (back to
+    1985) in region_history for /api/v1/backtest (as INGEST_BACKTEST_HISTORY=1 does)."""
     from ingest.runner import is_running
 
     if sync:
-        result = _run_ingest_sync()
+        result = _run_ingest_sync(backtest)
         return RefreshResponse(status=result.get("status", "ok"), message="Ingestion finished.", result=result)
     if is_running():
         raise HTTPException(status_code=409, detail="Ingestion already running")
-    background_tasks.add_task(_run_ingest_background)
+    if backtest:
+        background_tasks.add_task(_run_ingest_background, True)
+    else:
+        background_tasks.add_task(_run_ingest_background)
     return RefreshResponse(status="accepted", message="Ingestion started in the background. See /admin/data-sources.")
 
 

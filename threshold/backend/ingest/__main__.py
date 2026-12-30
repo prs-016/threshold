@@ -3,6 +3,7 @@
   python -m ingest              fetch every source into the configured database, then rescore
   python -m ingest --snapshot   fetch every source and write threshold/data/snapshot/*.csv + manifest.json
   python -m ingest --load-snapshot   load the snapshot into the database, then rescore
+  python -m ingest --backtest   also store full CRW station history (region_history) for the backtest
 """
 from __future__ import annotations
 
@@ -28,6 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--load-snapshot", action="store_true", help="load the CSV snapshot into the database")
     parser.add_argument("--dir", default=None, help="snapshot folder (default: threshold/data/snapshot or SNAPSHOT_DIR)")
     parser.add_argument("--sources", default=",".join(SOURCES), help=f"comma-separated subset of {', '.join(SOURCES)}")
+    parser.add_argument("--backtest", action="store_true",
+                        help="also store each CRW station's full daily history in region_history")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -63,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         from .runner import run_ingestion
 
-        result = run_ingestion(engine, sources=sources)
+        result = run_ingestion(engine, sources=sources, backtest=True if args.backtest else None)
     print(json.dumps(result, indent=2, default=str))
     return 0
 

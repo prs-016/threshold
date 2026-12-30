@@ -166,3 +166,7 @@ app.include_router(receipts_router.router, prefix=f"{settings.api_v1_str}/receip
 from routers import voting as voting_router  # noqa: E402  (donor voting, wallet-signed)
 
 app.include_router(voting_router.router, prefix=settings.api_v1_str, tags=["voting"])
+
+from routers import backtest as backtest_router  # noqa: E402  (score lead times before past events)
+
+app.include_router(backtest_router.router, prefix=f"{settings.api_v1_str}/backtest", tags=["backtest"])
