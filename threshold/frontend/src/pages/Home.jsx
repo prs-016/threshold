@@ -5,8 +5,7 @@ import RiskCard from "../components/RiskCard/RiskCard";
 import WarRoomGlobe from "../components/Globe/WarRoomGlobe";
 import { useRegions } from "../hooks";
 import { useRiskAssessment } from "../hooks/useRiskAssessment";
-
-const API_BASE = (typeof import.meta !== "undefined" && import.meta?.env?.VITE_API_URL) || "http://localhost:8000";
+import { api } from "../utils/api";
 
 const STATUS_DOT = {
   live:          "bg-teal-light animate-pulse",
@@ -21,10 +20,11 @@ export default function Home() {
   const [dataSources, setDataSources] = useState(null);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/v1/admin/data-sources`)
-      .then(r => r.ok ? r.json() : null)
-      .then(d => { if (d) setDataSources(d); })
+    let active = true;
+    api.getDataSources()
+      .then(d => { if (active && Array.isArray(d?.sources)) setDataSources(d); })
       .catch(() => {});
+    return () => { active = false; };
   }, []);
 
   const critical = [...regions].sort(
@@ -104,7 +104,7 @@ export default function Home() {
             {dataSources ? (
               <div className="space-y-1.5">
                 {dataSources.sources.map((src, i) => (
-                  <div key={i} className="flex items-center justify-between gap-3">
+                  <div key={src.name ?? i} className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${STATUS_DOT[src.status] || "bg-grey-mid"}`} />
                       <span className="font-mono text-[10px] text-white truncate">{src.name}</span>
@@ -115,7 +115,8 @@ export default function Home() {
                   </div>
                 ))}
                 <div className="mt-2 pt-2 border-t border-grey-dark/50 font-mono text-[9px] text-grey-dark">
-                  Snowflake · {dataSources.snowflake_database} · {regions.length} regions
+                  {dataSources.snowflake_database ? `Snowflake · ${dataSources.snowflake_database} · ` : ""}
+                  {regions.length} regions
                 </div>
               </div>
             ) : (
@@ -128,7 +129,7 @@ export default function Home() {
             <div className="rounded-xl border border-orange/30 bg-black/40 px-4 py-3 text-right backdrop-blur-md">
               <div className="text-[10px] uppercase tracking-[0.25em] text-grey-mid">Peak score</div>
               <div className="mt-0.5 font-mono text-xl text-orange">
-                {(critical.threshold_proximity_score || 0).toFixed(1)}
+                {Number(critical.threshold_proximity_score || 0).toFixed(1)}
                 <span className="ml-1 text-sm text-grey-mid">/10</span>
               </div>
             </div>

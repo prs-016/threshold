@@ -20,11 +20,10 @@ import logging
 from typing import Dict
 
 import pandas as pd
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
 
 logger = logging.getLogger(__name__)
-logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 
 # ---------------------------------------------------------------------------
 # Region bounding boxes (for GDELT spatial query)
@@ -52,6 +51,17 @@ THREAT_WEIGHTS = {
 }
 
 
+NEUTRAL_CONFLICT = 0.33
+
+
+def gdelt_available(engine: Engine) -> bool:
+    """True when a GDELT table exists (only in the Snowflake deployment)."""
+    try:
+        return bool(inspect(engine).has_table("gdelt") or inspect(engine).has_table("GDELT"))
+    except Exception:
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Step 1: Query GDELT (already in Snowflake) for per-region conflict index
 # ---------------------------------------------------------------------------
@@ -63,40 +73,48 @@ def fetch_gdelt_conflict_scores(engine: Engine) -> Dict[str, float]:
       We invert and normalise so higher conflict → higher pressure score.
     """
     logger.info("Querying GDELT conflict index per region …")
+    neutral = {region_id: NEUTRAL_CONFLICT for region_id in REGION_META}
+    if not gdelt_available(engine):
+        logger.info("GDELT table not present — using neutral conflict index %.2f", NEUTRAL_CONFLICT)
+        return neutral
+
     scores: Dict[str, float] = {}
+    try:
+        with engine.connect() as conn:
+            for region_id, meta in REGION_META.items():
+                lat_min, lat_max = sorted(meta["lat"])
+                lon_min, lon_max = sorted(meta["lon"])
+                row = conn.execute(
+                    text("""
+                        SELECT
+                            AVG(GOLDSTEIN)   AS avg_goldstein,
+                            SUM(NUMARTS)     AS total_numarts,
+                            COUNT(*)         AS event_count
+                        FROM GDELT
+                        WHERE ACTIONGEOLAT  BETWEEN :lat_min AND :lat_max
+                          AND ACTIONGEOLONG BETWEEN :lon_min AND :lon_max
+                          AND DATE >= 19900101
+                    """),
+                    {"lat_min": lat_min, "lat_max": lat_max,
+                     "lon_min": lon_min, "lon_max": lon_max},
+                ).fetchone()
 
-    with engine.connect() as conn:
-        for region_id, meta in REGION_META.items():
-            lat_min, lat_max = sorted(meta["lat"])
-            lon_min, lon_max = sorted(meta["lon"])
-            row = conn.execute(
-                text("""
-                    SELECT
-                        AVG(GOLDSTEIN)   AS avg_goldstein,
-                        SUM(NUMARTS)     AS total_numarts,
-                        COUNT(*)         AS event_count
-                    FROM GDELT
-                    WHERE ACTIONGEOLAT  BETWEEN :lat_min AND :lat_max
-                      AND ACTIONGEOLONG BETWEEN :lon_min AND :lon_max
-                      AND DATE >= 19900101
-                """),
-                {"lat_min": lat_min, "lat_max": lat_max,
-                 "lon_min": lon_min, "lon_max": lon_max},
-            ).fetchone()
+                if row and row[0] is not None:
+                    goldstein = float(row[0])
+                    # -10 → conflict_index=1.0 ; +10 → 0.0 ; neutral(0) → 0.33
+                    conflict_index = max(0.0, min(1.0, (5.0 - goldstein) / 15.0))
+                    logger.info(
+                        "  %s: goldstein=%.3f  numarts=%s  events=%s  → conflict=%.3f",
+                        region_id, goldstein, row[1], row[2], conflict_index,
+                    )
+                else:
+                    conflict_index = NEUTRAL_CONFLICT
+                    logger.warning("  %s: no GDELT data in bounding box, using neutral %.2f", region_id, NEUTRAL_CONFLICT)
 
-            if row and row[0] is not None:
-                goldstein = float(row[0])
-                # -10 → conflict_index=1.0 ; +10 → 0.0 ; neutral(0) → 0.33
-                conflict_index = max(0.0, min(1.0, (5.0 - goldstein) / 15.0))
-                logger.info(
-                    "  %s: goldstein=%.3f  numarts=%s  events=%s  → conflict=%.3f",
-                    region_id, goldstein, row[1], row[2], conflict_index,
-                )
-            else:
-                conflict_index = 0.33  # neutral fallback
-                logger.warning("  %s: no GDELT data in bounding box, using neutral 0.33", region_id)
-
-            scores[region_id] = conflict_index
+                scores[region_id] = conflict_index
+    except Exception as exc:
+        logger.warning("GDELT query failed — using neutral conflict index: %s", exc)
+        return neutral
 
     return scores
 
@@ -188,13 +206,21 @@ def _alert_from_score(s: float) -> str:
 
 def run_score_update(engine: Engine) -> dict:
     # 1. GDELT conflict scores (one per region, spatial aggregate)
+    gdelt_ok = gdelt_available(engine)
     conflict_scores = fetch_gdelt_conflict_scores(engine)
 
     # 2. Load all feature rows
     logger.info("Loading REGION_FEATURES …")
     df = pd.read_sql("SELECT * FROM REGION_FEATURES ORDER BY REGION_ID, DATE", engine)
     df.columns = [c.lower() for c in df.columns]
-    logger.info("  %d rows loaded across %d regions", len(df), df["region_id"].nunique())
+    logger.info("  %d rows loaded across %d regions", len(df), df["region_id"].nunique() if len(df) else 0)
+    if df.empty:
+        return {
+            "rows_updated": 0,
+            "regions_updated": 0,
+            "gdelt_available": gdelt_ok,
+            "gdelt_conflict_scores": {k: round(v, 3) for k, v in conflict_scores.items()},
+        }
 
     # 3. Recompute scores
     def _recompute(row):
@@ -208,7 +234,7 @@ def run_score_update(engine: Engine) -> dict:
             co2_ppm        = float(row.get("co2_regional_ppm") or 415.0),
             chlor_anomaly  = float(row.get("chlorophyll_anomaly") or 0.0),
             nitrate_anomaly= float(row.get("nitrate_anomaly") or 0.0),
-            conflict_index = conflict_scores.get(region_id, 0.33),
+            conflict_index = conflict_scores.get(region_id, NEUTRAL_CONFLICT),
             threat         = threat,
         )
 
@@ -223,7 +249,7 @@ def run_score_update(engine: Engine) -> dict:
     updates = df[["region_id", "date", "new_score"]].copy()
     updates.columns = ["REGION_ID", "DATE", "NEW_SCORE"]
 
-    logger.info("Writing %d updated scores to Snowflake …", len(updates))
+    logger.info("Writing %d updated scores …", len(updates))
     with engine.begin() as conn:
         dialect = conn.dialect.name
 
@@ -300,6 +326,7 @@ def run_score_update(engine: Engine) -> dict:
         "score_std":  round(float(df["new_score"].std()), 3),
         "score_min":  round(float(df["new_score"].min()), 3),
         "score_max":  round(float(df["new_score"].max()), 3),
+        "gdelt_available": gdelt_ok,
         "gdelt_conflict_scores": {k: round(v, 3) for k, v in conflict_scores.items()},
     }
     logger.info("Score update complete: %s", summary)

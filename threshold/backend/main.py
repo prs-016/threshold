@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -8,43 +7,37 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from config import settings
-from database import SessionLocal, engine, get_last_data_refresh, init_db, _upsert_app_meta
+from database import SessionLocal, check_db_connection, engine, get_app_meta, get_last_data_refresh, init_db
 from models.region import HealthResponse
-from routers import charities, counterfactual, fund, funding, news, regions, risk_assessment, triage, tsunamis
-from routers import admin, tour
+from routers import admin, charities, counterfactual, fund, funding, news, regions, risk_assessment, tour, triage, tsunamis
 from services.ml_service import model_registry
+from services.solana_service import solana_service
 
 logger = logging.getLogger(__name__)
 
 
-async def _startup_pipeline():
-    """Run the live data pipeline once at startup in a background thread."""
+def _seed_if_empty() -> None:
+    """Fill a fresh SQLite/Postgres database with the deterministic demo dataset."""
+    if engine.dialect.name == "snowflake":
+        return
     try:
-        from datetime import datetime, timezone
-        import concurrent.futures
-        from data_pipeline import run_pipeline
+        from seed import regions_empty, seed
 
-        loop = asyncio.get_event_loop()
-        with concurrent.futures.ThreadPoolExecutor() as pool:
-            result = await loop.run_in_executor(pool, lambda: run_pipeline(engine))
-
-        with engine.begin() as conn:
-            _upsert_app_meta(conn, "last_data_refresh", datetime.now(timezone.utc).isoformat())
-
-        logger.info("Startup pipeline finished: %s", result)
-    except Exception as exc:
-        logger.warning("Startup pipeline failed (non-fatal): %s", exc)
+        if regions_empty(engine):
+            seed(engine)
+    except Exception as exc:  # never block startup on seeding
+        logger.error("Demo seed failed: %s", exc)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    _seed_if_empty()
     model_registry.load()
     with SessionLocal() as db:
         app.state.last_data_refresh = get_last_data_refresh(db)
     app.state.models_loaded = model_registry.loaded
-    # Fire pipeline in background — don't block startup
-    asyncio.create_task(_startup_pipeline())
+    solana_service.maybe_start_airdrop()  # no-op unless SOLANA_AUTO_AIRDROP=1
     yield
 
 
@@ -57,22 +50,33 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,
+    allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
+@app.get("/", include_in_schema=False)
+def root() -> dict:
+    return {"service": settings.project_name, "version": settings.version, "health": "/health", "docs": "/docs"}
+
+
 @app.get("/health", response_model=HealthResponse, tags=["health"])
 def health_check() -> HealthResponse:
-    with SessionLocal() as db:
-        last_refresh = get_last_data_refresh(db)
+    db_ok = check_db_connection()
+    last_refresh = data_mode = None
+    if db_ok:
+        with SessionLocal() as db:
+            last_refresh = get_last_data_refresh(db)
+            data_mode = get_app_meta(db, "data_mode")
     return HealthResponse(
-        status="ok",
-        db_connected=True,
+        status="ok" if db_ok else "degraded",
+        db_connected=db_ok,
         models_loaded=getattr(app.state, "models_loaded", False),
         last_data_refresh=last_refresh,
+        database=engine.dialect.name,
+        data_mode=data_mode,
     )
 
 

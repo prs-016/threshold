@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import logging
-import os
 import sys
 from datetime import date, timedelta
-from typing import Dict, List
+from pathlib import Path
+from typing import Dict, List, Optional
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -12,43 +12,56 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# ML model imports — resolved via sys.path
+# ML model imports — resolved via sys.path. Everything here is optional: the
+# API keeps working (heuristic scoring) when numpy models or torch are missing.
 # ---------------------------------------------------------------------------
+_BACKEND_DIR = Path(__file__).resolve().parents[1]
+_ML_DIR = _BACKEND_DIR.parent / "ml"
+_ML_MODELS_DIR = _ML_DIR / "models"
+SAVED_MODELS_DIR = _ML_DIR / "saved_models"
+CLASSIFIER_PATH = SAVED_MODELS_DIR / "tipping_point_classifier.json"
+THRESHOLD_NET_PATH = SAVED_MODELS_DIR / "threshold_net_best.pt"
+
+for _path in (str(_ML_DIR.parent), str(_ML_MODELS_DIR)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
 _ML_AVAILABLE = False
 _TippingPointClassifier = None
 _DaysToThresholdForecaster = None
-_ThresholdNet = None
-_THRESHOLD_NET_AVAILABLE = False
-
 try:
-    _backend_dir = os.path.dirname(os.path.abspath(__file__))
-    _project_root = os.path.abspath(os.path.join(_backend_dir, "..", ".."))
-    _ml_models_dir = os.path.join(_project_root, "ml", "models")
-
-    for _path in (_project_root, _ml_models_dir):
-        if _path not in sys.path:
-            sys.path.insert(0, _path)
-
     from tipping_point_classifier import TippingPointClassifier as _TippingPointClassifier
     from days_to_threshold_forecaster import DaysToThresholdForecaster as _DaysToThresholdForecaster
 
     _ML_AVAILABLE = True
-    logger.info("ML models imported successfully from %s", _ml_models_dir)
-except Exception as exc:
-    logger.warning("ML models could not be imported — falling back to simple math. Reason: %s", exc)
+except Exception as exc:  # pragma: no cover - depends on deployment layout
+    logger.warning("ML models could not be imported — using simple projections. Reason: %s", exc)
 
-try:
-    import pathlib as _pl
-    _threshold_net_weights = _pl.Path(os.path.abspath(__file__)).parents[2] / "ml" / "saved_models" / "threshold_net_best.pt"
-    if _threshold_net_weights.exists():
-        import torch as _torch
-        from threshold_net import ThresholdNet as _ThresholdNet, REGION_TO_IDX as _REGION_TO_IDX
-        _THRESHOLD_NET_AVAILABLE = True
-        logger.info("ThresholdNet weights found at %s", _threshold_net_weights)
-    else:
-        logger.info("ThresholdNet weights not found at %s — upload ml/saved_models/threshold_net_best.pt to enable", _threshold_net_weights)
-except Exception as exc:
-    logger.warning("ThresholdNet could not be loaded: %s", exc)
+try:  # torch is optional (large); install ml/requirements.txt to enable ThresholdNet
+    import torch as _torch  # noqa: F401
+
+    TORCH_AVAILABLE = True
+except Exception:
+    TORCH_AVAILABLE = False
+
+# Feature order and fill values used when ThresholdNet was trained
+# (see ml/train_threshold_net.py FEATURE_COLS / FILL_VALUES).
+THRESHOLD_NET_FEATURES = [
+    "sst_anomaly", "o2_current", "dhw_current", "bleaching_alert_level",
+    "co2_regional_ppm", "chlorophyll_anomaly", "nitrate_anomaly", "conflict_index",
+]
+THRESHOLD_NET_FILL = {
+    "sst_anomaly": 0.0, "o2_current": 5.0, "dhw_current": 0.0, "bleaching_alert_level": 0.0,
+    "co2_regional_ppm": 415.0, "chlorophyll_anomaly": 0.0, "nitrate_anomaly": 0.0, "conflict_index": 0.33,
+}
+SCORE_WINDOW = 30
+
+# Threat names used by the seed/frontend mapped to cost-breakdown profiles.
+THREAT_ALIASES = {
+    "thermal": "Coral Bleaching",
+    "hypoxia": "Hypoxia",
+    "acidification": "Acidification",
+}
 
 
 class DemoModelRegistry:
@@ -60,59 +73,57 @@ class DemoModelRegistry:
         self._threshold_net_meta: dict = {}   # mean, std, feature_cols from checkpoint
 
     def load(self) -> None:
-        # ── ThresholdNet (BiLSTM + Attention) — preferred if weights exist ──
-        if _THRESHOLD_NET_AVAILABLE:
+        # ── ThresholdNet (BiLSTM + Attention) — only when torch and weights exist ──
+        if TORCH_AVAILABLE and THRESHOLD_NET_PATH.exists():
             try:
-                import pathlib, torch
-                weights_path = pathlib.Path(os.path.abspath(__file__)).parents[2] / "ml" / "saved_models" / "threshold_net_best.pt"
-                ckpt = torch.load(weights_path, map_location="cpu", weights_only=False)
+                import torch
+                from threshold_net import ThresholdNet
+
+                ckpt = torch.load(THRESHOLD_NET_PATH, map_location="cpu", weights_only=False)
                 args = ckpt.get("args", {})
-                net = _ThresholdNet(
-                    hidden_size     = args.get("hidden", 256),
-                    num_lstm_layers = args.get("lstm_layers", 2),
-                    num_heads       = args.get("heads", 4),
-                    mlp_hidden      = args.get("hidden", 256),
-                    dropout         = 0.0,   # inference — no dropout
+                net = ThresholdNet(
+                    hidden_size=args.get("hidden", 256),
+                    num_lstm_layers=args.get("lstm_layers", 2),
+                    num_heads=args.get("heads", 4),
+                    mlp_hidden=args.get("hidden", 256),
+                    dropout=0.0,
                 )
                 net.load_state_dict(ckpt["model_state"])
                 net.eval()
                 self._threshold_net = net
                 self._threshold_net_meta = {
-                    "mean":         ckpt.get("mean", []),
-                    "std":          ckpt.get("std", []),
-                    "feature_cols": ckpt.get("feature_cols", []),
-                    "val_mae":      ckpt.get("val_mae", None),
+                    "mean": ckpt.get("mean", []),
+                    "std": ckpt.get("std", []),
+                    "feature_cols": ckpt.get("feature_cols") or THRESHOLD_NET_FEATURES,
+                    "val_mae": ckpt.get("val_mae"),
                 }
-                logger.info(
-                    "ThresholdNet loaded — val_mae=%.4f",
-                    self._threshold_net_meta.get("val_mae") or 0,
-                )
+                logger.info("ThresholdNet loaded (val_mae=%s)", self._threshold_net_meta.get("val_mae"))
             except Exception as exc:
                 logger.warning("ThresholdNet load failed: %s", exc)
                 self._threshold_net = None
+        elif not TORCH_AVAILABLE:
+            logger.info("torch not installed — /score uses the scientific heuristic")
 
-        # ── Legacy TippingPointClassifier fallback ──────────────────────────
+        # ── Numpy models (classifier + forecaster) ─────────────────────────
         if _ML_AVAILABLE:
             try:
-                import pathlib
-                _model_dir = pathlib.Path(os.path.abspath(__file__)).parents[2] / "ml" / "models"
-                _saved = _model_dir / "tipping_point_classifier.json"
-
                 self._classifier = _TippingPointClassifier()
-                if _saved.exists():
-                    self._classifier.load(_saved)
-                    logger.info("TippingPointClassifier loaded from %s", _saved)
+                if CLASSIFIER_PATH.exists():
+                    self._classifier.load(CLASSIFIER_PATH)
+                    logger.info("TippingPointClassifier loaded from %s", CLASSIFIER_PATH)
                 else:
                     self._classifier._prime_defaults()
                     logger.info("TippingPointClassifier using heuristic defaults")
-
                 self._forecaster = _DaysToThresholdForecaster()
-                logger.info("ML model instances ready.")
             except Exception as exc:
                 logger.warning("Failed to instantiate ML models: %s", exc)
                 self._classifier = None
                 self._forecaster = None
         self.loaded = True
+
+    @property
+    def threshold_net_available(self) -> bool:
+        return self._threshold_net is not None
 
     # ------------------------------------------------------------------
     # region_trajectory
@@ -148,48 +159,29 @@ class DemoModelRegistry:
         if self._forecaster is not None:
             try:
                 import pandas as pd
-                lat, lon = self.REGION_COORDS.get(region_id, (34.0, -120.0))
 
+                # Newest 180 days, oldest-first for the forecaster.
                 rows = db.execute(
                     text(
                         """
-                        SELECT DATE, T_DEGC, O2ML_L, SALNTY, CHLORA, NO3UM, BAROMETER
-                        FROM CALCOFI_TSUNAMI_FEATURES
-                        WHERE (LAT_DEC - :lat)*(LAT_DEC - :lat) + (LON_DEC - :lon)*(LON_DEC - :lon) < 0.25
-                        ORDER BY DATE DESC
+                        SELECT date, threshold_proximity_score
+                        FROM region_features
+                        WHERE region_id = :region_id
+                        ORDER BY date DESC
                         LIMIT 180
                         """
                     ),
-                    {"lat": lat, "lon": lon},
+                    {"region_id": region_id},
                 ).fetchall()
-
+                rows = list(reversed(rows))
                 if len(rows) >= 14:
-                    history_list = []
-                    for r in rows:
-                        f = {
-                            "t_degc": float(r[1] or 15.0),
-                            "o2ml_l": float(r[2] or 5.0),
-                            "salnty": float(r[3] or 33.5),
-                            "chlora": float(r[4] or 0.5),
-                            "no3um": float(r[5] or 1.0),
-                            "barometer": float(r[6] or 1013.0),
-                        }
-                        score_obj = self._classifier.predict(f)
-                        history_list.append({
-                            "date": r[0], 
-                            "threshold_proximity_score": score_obj["threshold_proximity_score"]
-                        })
-                    
-                    history_df = pd.DataFrame(history_list)
+                    history_df = pd.DataFrame(
+                        [{"date": str(r[0]), "threshold_proximity_score": float(r[1])} for r in rows]
+                    )
                     result = self._forecaster.predict(history_df)
-
-                    days_to_threshold = int(result["days_to_threshold"])
-                    crossing_date = result["crossing_date"]
-                    ci_low = int(result["confidence_interval_low"])
-                    ci_high = int(result["confidence_interval_high"])
-
+                    points = result.get("trajectory_data", [])
                     trajectory: List[Dict] = []
-                    for point in result.get("trajectory_data", []):
+                    for point in points[::30][:12]:  # monthly samples, one year ahead
                         score = float(point["predicted_score"])
                         trajectory.append({
                             "date": point["date"],
@@ -197,13 +189,12 @@ class DemoModelRegistry:
                             "confidence_low": round(max(0.0, score - 0.5), 2),
                             "confidence_high": round(min(10.0, score + 0.5), 2),
                         })
-
                     return {
                         "region_id": region_id,
-                        "days_to_threshold": days_to_threshold,
-                        "crossing_date": crossing_date,
-                        "confidence_interval_low": ci_low,
-                        "confidence_interval_high": ci_high,
+                        "days_to_threshold": int(result["days_to_threshold"]),
+                        "crossing_date": result["crossing_date"],
+                        "confidence_interval_low": int(result["confidence_interval_low"]),
+                        "confidence_interval_high": int(result["confidence_interval_high"]),
                         "primary_driver": region_map["primary_driver"],
                         "trajectory": trajectory,
                     }
@@ -256,6 +247,8 @@ class DemoModelRegistry:
                              "ag_loss": 0.50, "fishery_loss": 0.25, "infra_loss": 0.15, "displacement_cost": 0.10},
         "Dead Zone":        {"monitoring": 0.18, "oxygen_intervention": 0.47, "fishery_management": 0.35,
                              "fishery_loss": 0.55, "food_security_loss": 0.25, "infra_loss": 0.10, "tourism_loss": 0.10},
+        "Acidification":    {"monitoring": 0.20, "alkalinity_management": 0.35, "habitat_restoration": 0.45,
+                             "fishery_loss": 0.45, "shellfish_loss": 0.30, "tourism_loss": 0.15, "infra_loss": 0.10},
         "Eutrophication":   {"monitoring": 0.20, "nutrient_reduction": 0.50, "wetland_restoration": 0.30,
                              "fishery_loss": 0.35, "tourism_loss": 0.35, "infra_loss": 0.20, "ag_loss": 0.10},
     }
@@ -300,7 +293,8 @@ class DemoModelRegistry:
             cost_multiplier = round(recovery_cost / max(prevention_cost, 1), 2)
             anchor_note = primary_threat
 
-        bd = self._BREAKDOWN.get(primary_threat, self._BREAKDOWN["Hypoxia"])
+        profile = THREAT_ALIASES.get(str(primary_threat).lower(), primary_threat)
+        bd = self._BREAKDOWN.get(profile, self._BREAKDOWN["Hypoxia"])
         prev_keys = [k for k in bd if k != "fishery_loss" and "loss" not in k and "displacement" not in k]
         rec_keys  = [k for k in bd if "loss" in k or "displacement" in k]
 
@@ -322,128 +316,96 @@ class DemoModelRegistry:
     # score_region
     # ------------------------------------------------------------------
 
-    def score_region(self, region_id: str, db: Session) -> dict:
-        lat, lon = self.REGION_COORDS.get(region_id, (34.0, -120.0))
+    def _threshold_net_score(self, window: List[Dict[str, float]], region_id: str) -> float:
+        import numpy as np
+        import torch
+        from threshold_net import REGION_TO_IDX
 
-        query = text("""
-            WITH NearestStation AS (
-                SELECT
-                    T_DEGC, O2ML_L, SALNTY, CHLORA, NO3UM, PO4UM, SIO3UM,
-                    WIND_SPD, BAROMETER, DATE
-                FROM CALCOFI_TSUNAMI_FEATURES
-                ORDER BY (LAT_DEC - :lat)*(LAT_DEC - :lat) + (LON_DEC - :lon)*(LON_DEC - :lon) ASC, DATE DESC
-                LIMIT 1
+        meta = self._threshold_net_meta
+        cols = meta.get("feature_cols") or THRESHOLD_NET_FEATURES
+        mean = np.array(meta.get("mean") or [0.0] * len(cols), dtype=np.float32)
+        std = np.array(meta.get("std") or [1.0] * len(cols), dtype=np.float32)
+        std = np.where(std == 0, 1.0, std)
+        arr = np.array([[row[c] for c in cols] for row in window], dtype=np.float32)
+        x = torch.from_numpy((arr - mean) / std).unsqueeze(0)  # (1, T, F)
+        region_idx = torch.tensor([REGION_TO_IDX.get(region_id, len(REGION_TO_IDX))])
+        with torch.no_grad():
+            return float(self._threshold_net(x, region_idx).item())
+
+    def score_region(self, db: Session, region_id: str) -> dict:
+        """Score a region from its latest feature window.
+
+        method = "threshold_net" when torch + checkpoint are loaded, otherwise
+        "heuristic" (score_pipeline.score_from_features, IPCC/NOAA thresholds).
+        """
+        from score_pipeline import NEUTRAL_CONFLICT, REGION_META, _alert_from_score, score_from_features
+
+        rows = db.execute(
+            text(
+                """
+                SELECT date, sst_anomaly, o2_current, dhw_current, bleaching_alert_level,
+                       co2_regional_ppm, chlorophyll_anomaly, nitrate_anomaly
+                FROM region_features
+                WHERE region_id = :rid
+                ORDER BY date DESC
+                LIMIT :window
+                """
             ),
-            Narrative AS (
-                SELECT
-                    AVG(GOLDSTEIN) as GOLDSTEIN,
-                    SUM(NUMARTS) as NUMARTS
-                FROM GDELT
-                WHERE ACTIONGEOLAT BETWEEN :lat - 2 AND :lat + 2
-                  AND ACTIONGEOLONG BETWEEN :lon - 2 AND :lon + 2
-            )
-            SELECT f.*, COALESCE(n.GOLDSTEIN, 0) as GOLDSTEIN, COALESCE(n.NUMARTS, 0) as NUMARTS
-            FROM NearestStation f, Narrative n
-        """)
-
-        row = db.execute(query, {"lat": lat, "lon": lon}).fetchone()
-        if row is None:
+            {"rid": region_id, "window": SCORE_WINDOW},
+        ).fetchall()
+        if not rows:
             raise LookupError(region_id)
 
-        r = row._mapping
-        features: Dict[str, float] = {
-            "t_degc": float(r.get("T_DEGC", 15.0)),
-            "o2ml_l": float(r.get("O2ML_L", 5.0)),
-            "salnty": float(r.get("SALNTY", 33.5)),
-            "chlora": float(r.get("CHLORA", 0.5)),
-            "no3um": float(r.get("NO3UM", 1.0)),
-            "po4um": float(r.get("PO4UM", 0.1)),
-            "sio3um": float(r.get("SIO3UM", 2.0)),
-            "wind_spd": float(r.get("WIND_SPD", 10.0)),
-            "barometer": float(r.get("BAROMETER", 1013.0)),
-            "goldstein": float(r.get("GOLDSTEIN", 0.0)),
-            "numarts": float(r.get("NUMARTS", 0.0)),
-        }
+        window: List[Dict[str, float]] = []
+        for row in reversed(rows):  # oldest first
+            m = dict(row._mapping)
+            vec = {}
+            for col in THRESHOLD_NET_FEATURES:
+                value = m.get(col)
+                vec[col] = float(value) if value is not None else THRESHOLD_NET_FILL[col]
+            window.append(vec)
+        latest = window[-1]
+        as_of = rows[0]._mapping["date"]
 
-        # ── ThresholdNet inference (preferred) ────────────────────────────
+        method = "heuristic"
+        score: Optional[float] = None
         if self._threshold_net is not None:
             try:
-                import torch, numpy as np, pathlib as pl
-                meta = self._threshold_net_meta
-                feat_cols = meta.get("feature_cols", [
-                    "sst_anomaly", "o2_current", "dhw_current", "bleaching_alert_level",
-                    "co2_regional_ppm", "chlorophyll_anomaly", "nitrate_anomaly", "conflict_index",
-                ])
-                mean = np.array(meta.get("mean", [0.0] * len(feat_cols)), dtype=np.float32)
-                std  = np.array(meta.get("std",  [1.0] * len(feat_cols)), dtype=np.float32)
-
-                # Pull last 30 rows from REGION_FEATURES for the window
-                rf_rows = db.execute(
-                    text("SELECT * FROM region_features WHERE region_id = :rid ORDER BY date DESC LIMIT 30"),
-                    {"rid": region_id},
-                ).fetchall()
-
-                if rf_rows:
-                    # Map region_features columns to training feature order
-                    col_map = {
-                        "sst_anomaly": "sst_anomaly", "o2_current": "o2_current",
-                        "dhw_current": "dhw_current", "bleaching_alert_level": "bleaching_alert_level",
-                        "co2_regional_ppm": "co2_regional_ppm", "chlorophyll_anomaly": "chlorophyll_anomaly",
-                        "nitrate_anomaly": "nitrate_anomaly", "conflict_index": "conflict_index",
-                    }
-                    fill = {"o2_current": 5.0, "co2_regional_ppm": 415.0}
-                    window = []
-                    for rr in reversed(rf_rows):   # oldest first
-                        m = {k: v for k, v in dict(rr._mapping).items()}
-                        row_vec = [float(m.get(col_map.get(c, c)) or fill.get(c, 0.0)) for c in feat_cols]
-                        window.append(row_vec)
-
-                    arr = np.array(window, dtype=np.float32)
-                    arr = (arr - mean) / std
-                    x = torch.from_numpy(arr).unsqueeze(0)   # (1, T, F)
-                    region_idx = torch.tensor([_REGION_TO_IDX.get(region_id, 0)])
-
-                    with torch.no_grad():
-                        score = float(self._threshold_net(x, region_idx).item())
-
-                    return {
-                        "region_id": region_id,
-                        "threshold_proximity_score": round(score, 3),
-                        "confidence": meta.get("val_mae", 0.5),
-                        "primary_driver": f"ThresholdNet (BiLSTM+Attention, val_mae={meta.get('val_mae', '?'):.3f})",
-                        "breakdown": [
-                            {"key": "thermal",      "label": "Water Temperature",  "value": features["t_degc"],    "detail": f"{features['t_degc']:.1f}°C"},
-                            {"key": "oxygen",       "label": "Dissolved Oxygen",   "value": features["o2ml_l"],    "detail": f"{features['o2ml_l']:.2f} ml/L"},
-                            {"key": "productivity", "label": "Chlorophyll",        "value": features["chlora"],    "detail": f"{features['chlora']:.2f} mg/m³"},
-                            {"key": "stability",    "label": "Political Stability","value": features["goldstein"], "detail": f"Goldstein: {features['goldstein']:.1f}"},
-                        ],
-                        "timestamp": r.get("DATE", date.today()).isoformat() if hasattr(r.get("DATE", None), "isoformat") else str(r.get("DATE", date.today())),
-                    }
+                score = self._threshold_net_score(window, region_id)
+                method = "threshold_net"
             except Exception as exc:
-                logger.warning("ThresholdNet inference failed: %s", exc)
+                logger.warning("ThresholdNet inference failed, using heuristic: %s", exc)
+                score = None
+        if score is None:
+            threat = REGION_META.get(region_id, {}).get("threat", "hypoxia")
+            score = score_from_features(
+                sst_anomaly=latest["sst_anomaly"],
+                o2_current=latest["o2_current"],
+                dhw=latest["dhw_current"],
+                alert=latest["bleaching_alert_level"],
+                co2_ppm=latest["co2_regional_ppm"],
+                chlor_anomaly=latest["chlorophyll_anomaly"],
+                nitrate_anomaly=latest["nitrate_anomaly"],
+                conflict_index=NEUTRAL_CONFLICT,
+                threat=threat,
+            )
 
-        # ── Legacy TippingPointClassifier fallback ────────────────────────
-        if self._classifier is not None:
-            try:
-                result = self._classifier.predict(features)
-                result["region_id"] = region_id
-                result["timestamp"] = r.get("DATE", date.today()).isoformat()
-                result["breakdown"] = [
-                    {"key": "thermal",      "label": "Water Temperature",  "value": features["t_degc"],    "detail": f"{features['t_degc']:.1f}°C"},
-                    {"key": "oxygen",       "label": "Dissolved Oxygen",   "value": features["o2ml_l"],    "detail": f"{features['o2ml_l']:.2f} ml/L"},
-                    {"key": "productivity", "label": "Chlorophyll",        "value": features["chlora"],    "detail": f"{features['chlora']:.2f} mg/m³"},
-                    {"key": "stability",    "label": "Political Stability","value": features["goldstein"], "detail": f"Goldstein Score: {features['goldstein']:.1f}"},
-                ]
-                return result
-            except Exception as exc:
-                logger.warning("Classifier failed: %s", exc)
-
+        score = round(min(10.0, max(0.0, float(score))), 3)
         return {
             "region_id": region_id,
-            "threshold_proximity_score": 5.0,
-            "feature_importances": {},
-            "confidence": 0.5,
-            "primary_driver": "fallback (prediction engine offline)",
+            "threshold_proximity_score": score,
+            "method": method,
+            "model_available": self._threshold_net is not None,
+            "as_of": as_of,
+            "window_days": len(window),
+            "alert_level": _alert_from_score(score),
+            "components": [
+                {"key": "thermal", "label": "SST anomaly", "value": latest["sst_anomaly"], "detail": f"{latest['sst_anomaly']:+.2f} °C"},
+                {"key": "oxygen", "label": "Dissolved oxygen", "value": latest["o2_current"], "detail": f"{latest['o2_current']:.2f} ml/L"},
+                {"key": "heat_stress", "label": "Degree heating weeks", "value": latest["dhw_current"], "detail": f"{latest['dhw_current']:.1f} DHW"},
+                {"key": "acidification", "label": "Regional CO₂", "value": latest["co2_regional_ppm"], "detail": f"{latest['co2_regional_ppm']:.1f} ppm"},
+                {"key": "productivity", "label": "Chlorophyll anomaly", "value": latest["chlorophyll_anomaly"], "detail": f"{latest['chlorophyll_anomaly']:+.2f} mg/m³"},
+            ],
         }
 
 

@@ -7,28 +7,39 @@ import urllib.parse
 import pandas as pd
 from sqlalchemy import create_engine, text
 
-def get_snowflake_engine():
+def _load_env() -> dict:
+    """Process environment first, then threshold/.env as a fallback (never committed)."""
+    env: dict = {}
     env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
-    env = {}
     if os.path.exists(env_path):
         with open(env_path) as f:
             for line in f:
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:
-                    parts = line.split("=", 1)
-                    env[parts[0].strip()] = parts[1].strip()
-    
+                    key, value = line.split("=", 1)
+                    env[key.strip()] = value.strip().strip('"').strip("'")
+    for key in ("SNOWFLAKE_USER", "SNOWFLAKE_PASSWORD", "SNOWFLAKE_ACCOUNT", "SNOWFLAKE_WAREHOUSE", "SNOWFLAKE_TRAINING_DATABASE"):
+        if os.environ.get(key):
+            env[key] = os.environ[key]
+    return env
+
+
+def get_snowflake_engine():
+    env = _load_env()
     user = env.get("SNOWFLAKE_USER")
-    password = urllib.parse.quote_plus(env.get("SNOWFLAKE_PASSWORD", ""))
     account = env.get("SNOWFLAKE_ACCOUNT")
+    if not user or not account or not env.get("SNOWFLAKE_PASSWORD"):
+        raise RuntimeError("Set SNOWFLAKE_USER, SNOWFLAKE_PASSWORD and SNOWFLAKE_ACCOUNT to extract training data.")
+    password = urllib.parse.quote_plus(env["SNOWFLAKE_PASSWORD"])
     warehouse = env.get("SNOWFLAKE_WAREHOUSE", "COMPUTE_WH")
-    
-    # We use the CALCOFI database specifically for this pipeline
-    db = "CALCOFI"
+
+    # The CALCOFI database holds the raw training tables.
+    db = env.get("SNOWFLAKE_TRAINING_DATABASE", "CALCOFI")
     schema = "PUBLIC"
-    
-    url = f"snowflake://{user}:{password}@{account}/{db}/{schema}?warehouse={warehouse}"
+
+    url = f"snowflake://{urllib.parse.quote_plus(user)}:{password}@{account}/{db}/{schema}?warehouse={warehouse}"
     return create_engine(url)
+
 
 def extract_training_data() -> pd.DataFrame:
     engine = get_snowflake_engine()

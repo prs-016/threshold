@@ -3,12 +3,16 @@ from __future__ import annotations
 from typing import Optional
 from pydantic import BaseModel, Field
 
+from ._types import DateStr
+
 
 class HealthResponse(BaseModel):
     status: str = Field(examples=["ok"])
     db_connected: bool = Field(examples=[True])
     models_loaded: bool = Field(examples=[True])
     last_data_refresh: Optional[str] = Field(default=None, examples=["2026-04-18T20:10:00Z"])
+    database: str = Field(default="sqlite", examples=["sqlite"])
+    data_mode: Optional[str] = Field(default=None, examples=["demo_seed"])
 
 
 class RegionSummary(BaseModel):
@@ -38,7 +42,7 @@ class RegionDetail(RegionSummary):
 
 
 class TrajectoryPoint(BaseModel):
-    date: str
+    date: DateStr
     predicted_score: float
     confidence_low: float
     confidence_high: float
@@ -47,7 +51,7 @@ class TrajectoryPoint(BaseModel):
 class RegionTrajectory(BaseModel):
     region_id: str
     days_to_threshold: int
-    crossing_date: str
+    crossing_date: DateStr
     confidence_interval_low: int
     confidence_interval_high: int
     primary_driver: str
@@ -55,7 +59,7 @@ class RegionTrajectory(BaseModel):
 
 
 class StressSignalPoint(BaseModel):
-    date: str
+    date: DateStr
     sst_anomaly: Optional[float] = None
     o2_current: Optional[float] = None
     chlorophyll_anomaly: Optional[float] = None
@@ -78,3 +82,21 @@ class TriageItem(BaseModel):
     population_affected: int
     impact_value: float
     primary_driver: str
+
+
+class ScoreComponent(BaseModel):
+    key: str
+    label: str
+    value: Optional[float] = None
+    detail: str
+
+
+class RegionScore(BaseModel):
+    region_id: str
+    threshold_proximity_score: float
+    method: str = Field(description="threshold_net when the PyTorch model ran, otherwise heuristic")
+    model_available: bool
+    as_of: Optional[DateStr] = None
+    window_days: int
+    alert_level: str
+    components: list[ScoreComponent] = []

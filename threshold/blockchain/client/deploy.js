@@ -1,83 +1,94 @@
-require("dotenv").config({ path: require("path").resolve(__dirname, "../../.env") });
+// Checks that the environment is ready for devnet before/after `anchor deploy`.
+// Usage: node client/deploy.js validate-env
 
-const fs = require("fs");
 const path = require("path");
-const { Keypair, Connection, PublicKey } = require("@solana/web3.js");
-const REPO_ROOT = path.resolve(__dirname, "../..");
+require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
 
-function readJsonKeypair(filePath) {
-  const resolved = path.resolve(REPO_ROOT, filePath);
-  const secret = JSON.parse(fs.readFileSync(resolved, "utf8"));
-  return Keypair.fromSecretKey(Uint8Array.from(secret));
-}
+const { Connection, PublicKey } = require("@solana/web3.js");
+const { loadKeypair, getMode, resolveRpcUrl } = require("./interact");
+
+// Rough cost of one initialize_round + a few contributions on devnet.
+const MIN_LAMPORTS = 10_000_000; // 0.01 SOL
 
 function getConfig() {
   return {
-    mode: process.env.THRESHOLD_CHAIN_MODE || "mock",
-    rpcUrl: process.env.SOLANA_RPC_URL || "https://api.devnet.solana.com",
+    mode: getMode(),
+    rpcUrl: resolveRpcUrl(),
     programId: process.env.SOLANA_PROGRAM_ID || "",
     keypairPath: process.env.SOLANA_KEYPAIR_PATH || "",
+    inlineKeypair: Boolean((process.env.SOLANA_KEYPAIR || "").trim()),
   };
 }
 
-async function validateEnv() {
-  const config = getConfig();
+async function validateEnv(config = getConfig()) {
   const result = {
     mode: config.mode,
     rpcUrl: config.rpcUrl,
     programConfigured: Boolean(config.programId),
-    keypairConfigured: Boolean(config.keypairPath),
+    keypairConfigured: Boolean(config.keypairPath || config.inlineKeypair),
   };
 
   if (config.mode === "mock") {
+    return { ok: true, message: "Mock mode enabled. No on-chain credentials required.", ...result };
+  }
+
+  if (!config.programId || !result.keypairConfigured) {
     return {
-      ok: true,
-      message: "Mock mode enabled. No on-chain credentials required.",
+      ok: false,
+      message: "Devnet mode requires SOLANA_PROGRAM_ID and SOLANA_KEYPAIR_PATH (or SOLANA_KEYPAIR).",
       ...result,
     };
   }
 
-  if (!config.programId || !config.keypairPath) {
-    return {
-      ok: false,
-      message: "Devnet mode requires SOLANA_PROGRAM_ID and SOLANA_KEYPAIR_PATH.",
-      ...result,
-    };
+  let programId;
+  try {
+    programId = new PublicKey(config.programId);
+  } catch {
+    return { ok: false, message: `SOLANA_PROGRAM_ID is not a valid public key: ${config.programId}`, ...result };
   }
+
+  const { wallet, error } = loadKeypair(config.keypairPath);
+  if (!wallet) return { ok: false, message: error, ...result };
 
   try {
-    const payer = readJsonKeypair(config.keypairPath);
-    const programId = new PublicKey(config.programId);
     const connection = new Connection(config.rpcUrl, "confirmed");
-    const balance = await connection.getBalance(payer.publicKey);
+    const [lamports, programInfo] = await Promise.all([
+      connection.getBalance(wallet.publicKey),
+      connection.getAccountInfo(programId),
+    ]);
+    const programDeployed = Boolean(programInfo && programInfo.executable);
+    const problems = [];
+    if (!programDeployed) problems.push("no executable program at SOLANA_PROGRAM_ID (run `anchor deploy`)");
+    if (lamports < MIN_LAMPORTS) problems.push("wallet balance is low (run `solana airdrop 2`)");
     return {
-      ok: true,
-      message: "Devnet configuration looks usable.",
-      payer: payer.publicKey.toBase58(),
+      ok: problems.length === 0,
+      message: problems.length ? `Devnet config needs attention: ${problems.join("; ")}.` : "Devnet configuration looks usable.",
+      payer: wallet.publicKey.toBase58(),
       programId: programId.toBase58(),
-      lamports: balance,
+      programDeployed,
+      lamports,
       ...result,
     };
-  } catch (error) {
-    return {
-      ok: false,
-      message: error.message,
-      ...result,
-    };
+  } catch (err) {
+    return { ok: false, message: `RPC error: ${err.message}`, ...result };
   }
 }
 
-async function main() {
-  const command = process.argv[2] || "validate-env";
-
-  if (command === "validate-env") {
+async function main(argv = process.argv.slice(2)) {
+  const command = argv[0] || "validate-env";
+  try {
+    if (command !== "validate-env") throw new Error(`Unknown command: ${command}`);
     const output = await validateEnv();
     console.log(JSON.stringify(output, null, 2));
-    process.exit(output.ok ? 0 : 1);
+    process.exitCode = output.ok ? 0 : 1;
+  } catch (err) {
+    console.error(err.message);
+    process.exitCode = 1;
   }
-
-  console.error(`Unknown command: ${command}`);
-  process.exit(1);
 }
 
-main();
+if (require.main === module) {
+  main();
+}
+
+module.exports = { validateEnv, getConfig, main };

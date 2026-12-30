@@ -1,5 +1,6 @@
 import { useApiResource } from "./useApiResource";
 import { useRegion, useRegionTrajectory } from "./useRegions";
+import { isRoundOpen } from "../utils/format";
 
 function summarizeDrivers(region) {
   if (region?.breakdown) return region.breakdown;
@@ -91,8 +92,10 @@ export default function useRegionBrief(regionId) {
     estimate: estimateState.data ?? null,
     charities: charitiesState.data ?? [],
     rounds: roundsState.data ?? [],
-    activeRound: (roundsState.data ?? []).find((r) => r.region_id === regionId && r.status === "active") ?? null,
+    activeRound: (roundsState.data ?? []).find((r) => r.region_id === regionId && isRoundOpen(r)) ?? null,
     scoreBreakdown: region ? summarizeDrivers(region) : [],
+    regionLoading: regionState.loading,
+    regionError: regionState.error,
     loading,
     source: [
       regionState.source,

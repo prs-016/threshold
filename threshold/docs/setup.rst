@@ -1,43 +1,69 @@
 Local Setup
 ===========
 
+Paths below are relative to the ``threshold/`` folder.
+
 Environment
 -----------
 
-1. Copy ``.env.example`` to ``.env``.
-2. Fill only the credentials you have. Blank blockchain credentials are acceptable for local UI and API development.
+Copy the template. Every value may stay empty, which runs the app in demo mode.
+
+.. code-block:: bash
+
+   cp .env.example .env
 
 Docker
 ------
-
-Start the default stack:
 
 .. code-block:: bash
 
    docker compose up --build
 
-Optional services:
+- Frontend: http://localhost:3000
+- Backend: http://localhost:8000 (health check at ``/health``)
+- OpenAPI schema: http://localhost:8000/api/v1/openapi.json
+
+Optional Solana client smoke test:
 
 .. code-block:: bash
 
-   docker compose --profile data up data_pipeline
    docker compose --profile blockchain up blockchain_client
 
-Direct development
-------------------
+Without Docker
+--------------
 
-Backend:
+Backend (Python 3.11):
 
 .. code-block:: bash
 
    cd backend
+   python -m venv .venv && source .venv/bin/activate
    pip install -r requirements.txt
-   uvicorn main:app --reload
+   uvicorn main:app --reload --port 8000
 
-Frontend:
+Frontend (Node 20):
 
 .. code-block:: bash
 
    cd frontend
-   npm install
-   npm run dev
+   npm ci
+   VITE_API_URL=http://localhost:8000 npm run dev
+
+Vite reads ``VITE_*`` variables from the shell or from ``frontend/.env.local``,
+not from ``threshold/.env``.
+
+Tests
+-----
+
+.. code-block:: bash
+
+   (cd backend && python -m pytest -q)
+   (cd frontend && npm test --if-present && npm run build)
+   (cd blockchain && cargo test && node --test)
+
+Snowflake helper scripts
+------------------------
+
+One-off Snowflake scripts live in ``scripts/snowflake``. They read
+``threshold/.env``. ``nuke_snowflake_data.py`` only lists what it would drop
+unless you pass ``--yes``.

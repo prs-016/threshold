@@ -1,9 +1,13 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+import logging
+import uuid
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from config import settings
 from database import get_db
 from models.funding import (
     ContributionRequest,
@@ -14,9 +18,9 @@ from models.funding import (
     FundingRoundSummary,
 )
 from services.solana_service import solana_service
-from services.stripe_service import stripe_service
+from services.stripe_service import STATUS_DEMO, StripeConfigError, stripe_service
 
-
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -38,13 +42,15 @@ def get_funding_gap_radar(db: Session = Depends(get_db)) -> list[FundingGapItem]
                 r.population_affected,
                 r.primary_driver,
                 COALESCE(ma.attention_gap, r.current_score * 0.4) AS attention_gap,
-                ROUND(
-                    COALESCE(fr.raised_amount / NULLIF(fr.target_amount, 0), 0.0),
-                    4
-                ) AS coverage_ratio
+                ROUND(COALESCE(fr.raised / NULLIF(fr.target, 0), 0.0), 4) AS coverage_ratio
             FROM regions r
             LEFT JOIN media_attention ma ON ma.region_id = r.id
-            LEFT JOIN funding_rounds fr ON fr.region_id = r.id AND fr.status = 'active'
+            LEFT JOIN (
+                SELECT region_id, SUM(raised_amount) AS raised, SUM(target_amount) AS target
+                FROM funding_rounds
+                WHERE status = 'active'
+                GROUP BY region_id
+            ) fr ON fr.region_id = r.id
             ORDER BY r.current_score DESC
             """
         )
@@ -64,9 +70,10 @@ def get_funding_rounds(db: Session = Depends(get_db)) -> list[FundingRoundSummar
             SELECT
                 fr.id, fr.region_id, r.name AS region_name, fr.title, fr.target_amount,
                 fr.raised_amount, fr.status, fr.deadline, fr.cost_multiplier,
-                r.primary_threat AS threat_type
+                r.primary_threat AS threat_type, fr.partner_ein, c.name AS partner_name
             FROM funding_rounds fr
             JOIN regions r ON r.id = fr.region_id
+            LEFT JOIN charity_registry c ON c.ein = fr.partner_ein
             ORDER BY fr.status ASC, fr.deadline ASC
             """
         )
@@ -98,60 +105,142 @@ def get_funding_round(round_id: str, db: Session = Depends(get_db)) -> FundingRo
     if row is None:
         raise HTTPException(status_code=404, detail="Funding round not found")
     data = dict(row._mapping)
-    data["remaining_gap"] = round(data["target_amount"] - data["raised_amount"], 2)
+    data["remaining_gap"] = round(max(0.0, data["target_amount"] - data["raised_amount"]), 2)
     return FundingRoundDetail(**data)
+
+
+def _round_or_404(db: Session, round_id: str):
+    row = db.execute(
+        text("SELECT id, raised_amount, target_amount, status, title FROM funding_rounds WHERE id = :round_id"),
+        {"round_id": round_id},
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Funding round not found")
+    return row
+
+
+def _apply_contribution(db: Session, *, round_id: str, amount_usd: float, contribution_id: str) -> dict:
+    """Increase raised_amount and write the Solana transparency memo."""
+    solana_record = solana_service.record(
+        db,
+        round_id=round_id,
+        amount_usdc=amount_usd,
+        tranche=0,
+        kind="contribution",
+        contribution_id=contribution_id,
+    )
+    db.execute(
+        text("UPDATE funding_rounds SET raised_amount = raised_amount + :amount WHERE id = :round_id"),
+        {"amount": amount_usd, "round_id": round_id},
+    )
+    return solana_record
 
 
 @router.post(
     "/rounds/{round_id}/contribute",
     response_model=ContributionResponse,
-    summary="Create a contribution",
+    summary="Create a contribution (demo pledge, or a Stripe test-mode PaymentIntent when configured)",
 )
 def post_contribute(
     round_id: str,
     payload: ContributionRequest = Body(...),
     db: Session = Depends(get_db),
 ) -> ContributionResponse:
-    funding_round = db.execute(
-        text("SELECT id, raised_amount, title FROM funding_rounds WHERE id = :round_id"),
-        {"round_id": round_id},
-    ).fetchone()
-    if funding_round is None:
-        raise HTTPException(status_code=404, detail="Funding round not found")
+    funding_round = _round_or_404(db, round_id)
+    if funding_round.status != "active":
+        raise HTTPException(status_code=409, detail=f"Funding round is {funding_round.status}, not accepting contributions")
+    amount = round(float(payload.amount_usd), 2)
+    if amount <= 0:
+        raise HTTPException(status_code=422, detail="amount_usd must be greater than 0")
+    if settings.demo_mode and amount > settings.demo_max_contribution_usd:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Demo mode accepts at most ${settings.demo_max_contribution_usd:,.0f} per contribution",
+        )
 
-    payment_intent = stripe_service.create_payment_intent(
-        db,
-        round_id=round_id,
-        amount_usd=payload.amount_usd,
-        donor_email=payload.donor_email,
-    )
-    solana_record = solana_service.record(
-        db,
-        round_id=round_id,
-        amount_usdc=payload.amount_usd,
-        tranche=0,
-        memo=f"{funding_round.title.replace(' ', '_')}_contribution",
-    )
-    db.execute(
-        text(
-            """
-            UPDATE funding_rounds
-            SET raised_amount = raised_amount + :amount
-            WHERE id = :round_id
-            """
-        ),
-        {"amount": payload.amount_usd, "round_id": round_id},
-    )
+    contribution_id = f"ctb_{uuid.uuid4().hex[:16]}"
+    try:
+        payment = stripe_service.create_payment_intent(
+            db,
+            round_id=round_id,
+            amount_usd=amount,
+            donor_email=payload.donor_email,
+            contribution_id=contribution_id,
+        )
+    except Exception as exc:
+        db.rollback()
+        logger.error("Stripe PaymentIntent creation failed: %s", exc)
+        raise HTTPException(status_code=502, detail="Payment provider unavailable, try again later") from exc
+
+    if payment["mode"] == "demo":
+        solana_record = _apply_contribution(db, round_id=round_id, amount_usd=amount, contribution_id=contribution_id)
+        status = STATUS_DEMO
+    else:
+        # Real test-mode payment: funds and the on-chain memo wait for the
+        # payment_intent.succeeded webhook.
+        solana_record = {"tx_hash": None, "status": "pending_payment", "on_chain": False, "explorer_url": None}
+        status = "requires_payment"
     db.commit()
+
+    raised = db.execute(
+        text("SELECT raised_amount FROM funding_rounds WHERE id = :round_id"), {"round_id": round_id}
+    ).scalar()
     return ContributionResponse(
-        status="success",
+        status=status,
+        mode=payment["mode"],
+        contribution_id=contribution_id,
         round_id=round_id,
-        amount_usd=payload.amount_usd,
-        stripe_payment_intent=payment_intent["id"],
-        stripe_status=payment_intent["status"],
+        amount_usd=amount,
+        stripe_payment_intent=payment["id"],
+        stripe_status=payment["status"],
+        client_secret=payment.get("client_secret"),
+        publishable_key=(settings.stripe_publishable_key or None) if payment["mode"] != "demo" else None,
         blockchain_hash=solana_record["tx_hash"],
         blockchain_status=solana_record["status"],
+        on_chain=solana_record["on_chain"],
+        explorer_url=solana_record["explorer_url"],
+        raised_amount=float(raised or 0),
     )
+
+
+@router.post("/webhooks/stripe", summary="Stripe webhook (payment_intent.succeeded / payment_failed)")
+async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dict:
+    payload = await request.body()
+    try:
+        event = stripe_service.parse_webhook(payload, request.headers.get("stripe-signature"))
+    except StripeConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid Stripe signature or payload") from exc
+
+    event_type = event["type"]
+    intent = event["data"]["object"]
+    pi_id = intent["id"]
+    row = db.execute(
+        text("SELECT round_id, amount_usd, status FROM stripe_transactions WHERE payment_intent_id = :pi"),
+        {"pi": pi_id},
+    ).fetchone()
+    if row is None:
+        return {"received": True, "handled": False}
+
+    if event_type == "payment_intent.succeeded" and row.status != "succeeded":
+        metadata = intent.get("metadata") or {}
+        _apply_contribution(
+            db,
+            round_id=row.round_id,
+            amount_usd=float(row.amount_usd),
+            contribution_id=metadata.get("contribution_id") or pi_id,
+        )
+        db.execute(
+            text("UPDATE stripe_transactions SET status = 'succeeded' WHERE payment_intent_id = :pi"), {"pi": pi_id}
+        )
+    elif event_type == "payment_intent.payment_failed":
+        db.execute(
+            text("UPDATE stripe_transactions SET status = 'failed' WHERE payment_intent_id = :pi AND status != 'succeeded'"),
+            {"pi": pi_id},
+        )
+    db.commit()
+    return {"received": True, "handled": True}
 
 
 @router.get(

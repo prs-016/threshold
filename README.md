@@ -1,114 +1,196 @@
-# THRESHOLD (Code Blue) 🌊
+# THRESHOLD
 
-[![Frontend](https://img.shields.io/badge/Frontend-Next.js%2014-black?style=flat-square)](https://nextjs.org/)
-[![Backend](https://img.shields.io/badge/Backend-FastAPI-009688?style=flat-square)](https://fastapi.tiangolo.com/)
-[![Machine Learning](https://img.shields.io/badge/ML-PyTorch%20%7C%20ThresholdNet-EE4C2C?style=flat-square)](https://pytorch.org/)
-[![Data Engineering](https://img.shields.io/badge/Data-Snowflake%20%7C%20Databricks-29B5E8?style=flat-square)](https://www.snowflake.com/)
-[![Web3](https://img.shields.io/badge/Web3-Solana-14F195?style=flat-square)](https://solana.com/)
-[![Compute](https://img.shields.io/badge/Compute-NVIDIA%20T4%20%7C%20Brev.dev-76B900?style=flat-square)](https://brev.dev/)
+[![CI](https://github.com/prs-016/threshold/actions/workflows/ci.yml/badge.svg)](https://github.com/prs-016/threshold/actions/workflows/ci.yml)
+![Frontend](https://img.shields.io/badge/Frontend-React%20%2B%20Vite-646CFF?style=flat-square)
+![Backend](https://img.shields.io/badge/Backend-FastAPI-009688?style=flat-square)
+![Chain](https://img.shields.io/badge/Solana-devnet-14F195?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
-[**Live Platform Instance (AWS ALB)**](http://thresh-thres-s7ll4ymkr84z-1480452347.us-west-2.elb.amazonaws.com/)
+> Every climate crisis has a point of no return. THRESHOLD tries to find it before it's crossed.
 
-> **Every climate crisis has a point of no return. We find it before you cross it.**
+**Live demo:** TBD
 
-THRESHOLD is a proactive climate crisis intelligence platform acting as the Bloomberg Terminal for Climate Aid.
+## What it is
 
-## The Problem
-Climate charity is fundamentally broken. It operates on an emotional, media-driven cycle: a crisis builds invisibly in ocean data for years, the ecological threshold is crossed, the media finally covers the visible human suffering, and donations pour in. By that time, the cost to recover is 10x higher than the cost of prevention. 
+Climate aid tends to follow news coverage. By the time a crisis is on camera,
+the ecological threshold has usually been crossed and recovery costs far more
+than prevention would have.
 
-*Funding follows cameras, not data.*
+THRESHOLD scores eight ocean regions (Great Barrier Reef, California Current,
+Arabian Sea and others) on how close they are to a tipping point and turns that
+into a **Days to Threshold** countdown. It then puts the risk next to the aid
+funding actually committed, so the gap is visible, and lets people fund
+prevention rounds whose contributions and tranche releases are recorded on
+Solana.
 
-## The Solution
-THRESHOLD calculates a visceral **"Days to Threshold"** countdown by piping oceanographic warning signals (Scripps Institution of Oceanography) directly into our proprietary `ThresholdNet` PyTorch model. It exposes the gap between actual, scientific risk and committed humanitarian funding. 
+Main views:
 
-When a region enters a critical intervention window, the platform opens a direct **Stripe/Solana** funding loop to route capital immediately to verified global and grassroots NGOs on the ground—bypassing traditional bureaucracy.
+- **Globe**: every region coloured by risk, with tsunami history and biological overlays.
+- **Triage queue**: regions ranked by days to threshold.
+- **Region brief**: score breakdown, stress signals (sea surface temperature,
+  dissolved oxygen, degree heating weeks, chlorophyll and more), news coverage
+  and the funding gap.
+- **Funding gap and counterfactuals**: committed funding against risk, and
+  prevention cost against past recovery cost.
+- **Fund**: open funding rounds, contributions and a public ledger with
+  Solana Explorer links.
 
-## Hackathon Goal Paths
-- 🏆 **Primary Track**: Data Analytics 
-- 🏆 **Secondary Track**: Machine Learning / AI
-- 🎯 **Sponsor Challenges**: Scripps Institute of Oceanography, Databricks, Snowflake, AWS, Solana.
+## Solana integration
 
----
+THRESHOLD uses Solana devnet in two places.
 
-## Technical Stack & Architecture
+1. **Devnet memo ledger.** The backend writes every contribution and every
+   tranche disbursement as an SPL Memo transaction holding a small JSON record.
+   The API returns the signature and an Explorer link, so anyone can check the
+   ledger. With no signer key set, writes are mocked and the rest of the app
+   works the same.
+2. **Anchor program** (`threshold/blockchain/programs/threshold_fund`). It
+   models the funding lifecycle on chain: `initialize_round`,
+   `record_contribution`, `submit_progress_report`, `disburse_tranche` and
+   `record_impact`.
 
-THRESHOLD operates on a complex, low-latency ingestion pipeline connecting 20 distinct APIs and data sources across four pillars, warehoused in **Snowflake** and orchestrated via **Databricks**.
+Details: [threshold/docs/blockchain.rst](threshold/docs/blockchain.rst).
 
-### Machine Learning: `ThresholdNet` & NVIDIA Brev.dev
-At the core of THRESHOLD is `ThresholdNet`, a custom deep learning architecture combining LSTM and Multi-Head Attention mechanisms to predict the `threshold_proximity_score`. 
+## Architecture
 
-#### **Training Infrastructure**
-* **Compute Environment**: [Brev.dev](https://brev.dev/) instances running **NVIDIA T4 GPUs** (`g4dn.xlarge`). We leverage `torch.compile` (PyTorch 2.x) and mixed precision (`torch.amp.autocast`) for maximal hardware utilization.
-* **Environment Image**: `nvcr.io/nvidia/cuda:12.2.2-cudnn8-runtime-ubuntu22.04`
-
-#### **Data Pipeline & Temporal Validation**
-* **Sliding Window Validation**: We utilize a highly robust 30-timestep sliding window dataset with stride 1 over 3,296 continuous rows spanning 8 distinct global regions (e.g., Great Barrier Reef, California Current, Arabian Sea).
-* **Holdout Strategy**: Cross-Region Temporal Holdout (85% Train / 10% Validation / 5% Test) ensuring zero future-data leakage.
-* **Loss & Optimization**: Optimized via `HuberLoss` (smooth L1 for robustness to ecosystem anomalies) with `AdamW` and `CosineAnnealingLR` (T_max=100, eta_min=1e-6).
-
-#### **Model Features & Target Metrics**
-The model ingests multivariate time-series features directly from Snowflake (`COMPUTE_WH` warehouse):
-* `sst_anomaly` (°C above baseline)
-* `o2_current` (ml/L dissolved O2)
-* `dhw_current` (°C-weeks)
-* `bleaching_alert_level` (0-4 CRW scale)
-* `co2_regional_ppm` (ppm atmospheric CO₂)
-* `chlorophyll_anomaly` (mg/m³ anomaly)
-* `nitrate_anomaly` (µmol/L anomaly)
-* `conflict_index` (0-1 GDELT Goldstein anomaly)
-
-**Metrics Target**: The primary evaluation metric optimizing network weights is **Validation MAE** (Mean Absolute Error) of the days-to-threshold proximity, dynamically recalibrated via Early Stopping logic (patience = 15 epochs).
-
----
-
-## The Architecture (20 Datasets & APIs)
-
-### 1. Ocean Science (The Signal)
-* `Scripps Keeling Curve (CO2)`
-* `CalCOFI (Ocean Metrics)`
-* `Scripps Pier Observatory`
-* `NOAA ERDDAP Global SST`
-* `NOAA Coral Reef Watch`
-* `NASA Ocean Color`
-
-### 2. Humanitarian & Financial (The Gap)
-* `OCHA Financial Tracking System`
-* `HDX (People in Need)`
-* `World Bank Climate Disaster Data`
-* `EM-DAT Historical Disasters`
-
-### 3. Media & News (The Buzz)
-* `ReliefWeb API`
-* `GDELT Project (Media Attention)`
-* `NASA/NOAA Press RSS`
-* **Google Gemini 2.0 Pro/Flash**: Employed for Crisis NLP Auditing to map qualitative crisis reports into structured risk modifiers.
-
-### 4. Charity & Payments (The Loop)
-* `Charity Navigator API`
-* `GlobalGiving API` (Grassroots NGOs)
-* `ReliefWeb 3W Database`
-* `GiveWell Impact Metrics`
-* `Stripe Connect` (Fiat Payouts)
-* `Solana Web3.js` (USDC Wallet Payouts on Devnet/Mainnet)
-* `Grassroots KYC Protocol`
-
-## Software Stack
-- **Frontend**: Next.js 14, Tailwind CSS, Globe.gl (3D War Room), D3.js.
-- **Backend**: Python (FastAPI).
-- **Machine Learning Engine**: PyTorch, XGBoost, Prophet, SciKit-Learn Regression.
-- **Data Engineering**: Databricks (Ingestion), Snowflake (Warehousing).
-- **Web3 Payments**: Solana Devnet / Mainnet.
-
-## How to Run Locally
-
-### Brev.dev Training
-You can rapidly launch the training environment via Brev.dev:
-```bash
-brev open threshold-train
-# Environment will auto-configure via brev.yaml with Snowflake variables and JupyterLab
+```text
+Browser ── React + Vite (Vercel)
+   │  HTTPS (VITE_API_URL)
+   ▼
+FastAPI backend (Docker on Render)
+   ├── SQLite, seeded on startup   (or Snowflake, optional)
+   ├── ML layer: threshold/ml/models + ml/saved_models
+   ├── Gemini, GDELT, ElevenLabs   (optional, with fallbacks)
+   └── Solana devnet: SPL Memo ledger + threshold_fund Anchor program
 ```
 
-*(Local application build instructions to be populated post-build)*
+| Folder | What's in it |
+|---|---|
+| `threshold/frontend` | React 18, Vite, Tailwind CSS, globe.gl, D3 |
+| `threshold/backend` | FastAPI app, SQLAlchemy models, routers, services |
+| `threshold/ml` | Tipping-point classifier, days-to-threshold forecaster, counterfactual cost model, ThresholdNet (LSTM + attention) and training code |
+| `threshold/blockchain` | Anchor program and Node client scripts |
+| `threshold/docs` | Sphinx docs: architecture, setup, deploy, API, Solana |
+| `threshold/scripts/snowflake` | One-off Snowflake helper scripts |
 
----
-*Built with ❤️ for the Earth by Team Code Blue.*
+Every external service is optional. With no environment variables at all the
+app runs in demo mode: seeded data, canned AI text, demo pledges and mocked or
+ephemeral Solana writes.
+
+## Run locally
+
+### With Docker
+
+```bash
+cd threshold
+cp .env.example .env        # optional; all values may stay empty
+docker compose up --build
+```
+
+- Frontend: http://localhost:3000
+- Backend: http://localhost:8000 (health at `/health`, API docs at `/docs`)
+
+### Without Docker
+
+Backend (Python 3.11):
+
+```bash
+cd threshold/backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn main:app --reload --port 8000
+```
+
+Frontend (Node 20), in a second terminal:
+
+```bash
+cd threshold/frontend
+npm ci
+VITE_API_URL=http://localhost:8000 npm run dev
+```
+
+Anchor program (Rust toolchain; the Anchor CLI only for deploys):
+
+```bash
+cd threshold/blockchain
+cargo test
+```
+
+## Environment variables
+
+The full list, with comments, is in
+[`threshold/.env.example`](threshold/.env.example). The main ones:
+
+| Variable | Used by | Purpose |
+|---|---|---|
+| `CORS_ORIGINS` | backend | Comma-separated frontend origins allowed to call the API |
+| `ADMIN_TOKEN` | backend | Required in the `X-Admin-Token` header for admin and fund-management writes. Empty = those endpoints are closed |
+| `GEMINI_API_KEY` | backend | News summaries, risk enrichment, charity discovery |
+| `STRIPE_SECRET_KEY` / `VITE_STRIPE_PUBLISHABLE_KEY` | backend / frontend | Stripe test mode. Empty = demo pledges |
+| `SOLANA_KEYPAIR` | backend | Devnet signer (JSON byte array or base58). Empty = mocked writes |
+| `SOLANA_PROGRAM_ID` | backend, client | Anchor program id after deploy |
+| `DATABASE_URL` | backend | Defaults to SQLite in `threshold/backend` |
+| `SNOWFLAKE_*` | backend, scripts | Optional Snowflake warehouse |
+| `VITE_API_URL` | frontend | Backend URL, baked in at build time |
+
+Never commit a real `.env`. `VITE_*` values end up in the browser, so they must
+never hold secrets.
+
+## Deploy
+
+The app is set up for free tiers: the backend on Render and the frontend on
+Vercel. Check each provider's current free-plan terms when you sign up.
+
+### Backend on Render
+
+[`render.yaml`](render.yaml) is a Render Blueprint for a free Docker web
+service built from `threshold/backend/Dockerfile`, with `/health` as its
+health check.
+
+1. Push this repository to GitHub.
+2. In Render, choose **New > Blueprint** and select the repository.
+3. Fill in the prompted values. They can all stay empty for a demo, but set
+   `ADMIN_TOKEN` to a long random string
+   (`python -c "import secrets; print(secrets.token_urlsafe(32))"`).
+4. Once deployed, open `https://<your-service>.onrender.com/health`.
+
+Free services sleep when idle (the first request after a pause is slow), and
+the disk isn't persistent, so the SQLite demo data is re-seeded on each start.
+
+### Frontend on Vercel
+
+1. In Vercel, choose **Add New > Project** and import the repository.
+2. Set **Root Directory** to `threshold/frontend`. The framework preset is Vite.
+3. Add the environment variable `VITE_API_URL` = your Render URL, with no
+   trailing slash. Optionally add `VITE_STRIPE_PUBLISHABLE_KEY`.
+4. Deploy, then put the Vercel URL in `CORS_ORIGINS` on Render and redeploy the
+   backend.
+
+More detail: [threshold/docs/deploy.rst](threshold/docs/deploy.rst).
+
+## Tests
+
+```bash
+cd threshold/backend && python -m pytest -q
+cd threshold/frontend && npm test --if-present && npm run build
+cd threshold/blockchain && cargo test && node --test
+```
+
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs
+the backend tests, the frontend build, `cargo check` and `cargo test` for the
+Anchor program, the Node client tests, and a Docker build of the backend with
+a `/health` smoke test.
+
+## Credits
+
+THRESHOLD started at DataHacks 2026. Original hackathon team: Prakhar Shah,
+Divyansh Kanodia, Jake Wanderer and Rocio Saez.
+
+Built with support from the Solana Microgrant (MLH).
+
+Notes from the hackathon build are kept in
+[`threshold/docs/history`](threshold/docs/history).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

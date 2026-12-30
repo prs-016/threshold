@@ -7,18 +7,31 @@ from config import settings
 GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
 
 
+def _coordinate_fallback(lat: float, lon: float) -> dict:
+    return {"region_name": f"{lat:.2f},{lon:.2f}", "country": "Unknown", "admin_level": "coordinates", "is_ocean": False}
+
+
 async def reverse_geocode(lat: float, lon: float) -> dict:
-    """Return region_name, country, and admin components for lat/lon."""
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        resp = await client.get(
-            GEOCODE_URL,
-            params={"latlng": f"{lat},{lon}", "key": settings.google_maps_api_key},
-        )
-        resp.raise_for_status()
-        data = resp.json()
+    """Return region_name, country, and admin components for lat/lon.
+
+    Without GOOGLE_MAPS_API_KEY (or on any error) this returns the coordinates
+    as the region name and makes no network call.
+    """
+    if not settings.google_maps_api_key:
+        return _coordinate_fallback(lat, lon)
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(
+                GEOCODE_URL,
+                params={"latlng": f"{lat},{lon}", "key": settings.google_maps_api_key},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception:
+        return _coordinate_fallback(lat, lon)
 
     if data.get("status") != "OK" or not data.get("results"):
-        return {"region_name": f"{lat:.2f},{lon:.2f}", "country": "Unknown", "admin_level": "coordinates", "is_ocean": False}
+        return _coordinate_fallback(lat, lon)
 
     # Aggregate components from all results (least specific to most specific)
     # This prevents 'Unknown' when the primary result is just a Plus Code in a remote area

@@ -71,8 +71,13 @@ def _normalize_row(mapping) -> Optional[dict]:
     }
 
 
-@router.get("/", response_model=List[TsunamiEvent], summary="List all tsunami events from Snowflake")
+@router.get("/", response_model=List[TsunamiEvent], include_in_schema=False)
+@router.get("", response_model=List[TsunamiEvent], summary="List historical tsunami events (Snowflake deployment only)")
 def get_tsunamis(db: Session = Depends(get_db)) -> List[TsunamiEvent]:
+    # The NOAA tsunami table only exists in the Snowflake deployment; everywhere
+    # else this returns an empty list instead of an error.
+    if db.get_bind().dialect.name != "snowflake":
+        return []
     try:
         rows = db.execute(text("SELECT * FROM CALCOFI.PUBLIC.TSUNAMI_DATASET")).fetchall()
     except Exception as exc:

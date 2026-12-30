@@ -15,6 +15,7 @@ from models.risk_assessment import (
 )
 from services.disaster_inference import infer_disaster, PIN_COLORS
 from services.gdelt_service import get_headlines
+from services.gemini_service import search_charities
 from services.geocoding_service import reverse_geocode
 from services.nyne_service import search_relief_orgs
 from services.openmart_service import search_nonprofits
@@ -24,21 +25,29 @@ from services.precip_service import get_weather
 router = APIRouter()
 
 
+def _valid(model, items) -> list:
+    """Build models from provider dicts, skipping malformed entries instead of failing the request."""
+    out = []
+    for item in items or []:
+        try:
+            out.append(model(**item))
+        except Exception:
+            continue
+    return out
+
+
 @router.post(
     "/quick",
     response_model=QuickRiskResponse,
     summary="Geocode + weather + disaster inference",
 )
 async def risk_quick(req: RiskAssessmentRequest) -> QuickRiskResponse:
-    try:
-        geo = await reverse_geocode(req.lat, req.lon)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Geocoding failed: {exc}") from exc
+    geo = await reverse_geocode(req.lat, req.lon)  # never raises; falls back to coordinates
 
     try:
         weather_raw = await get_weather(req.lat, req.lon)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Weather fetch failed: {exc}") from exc
+        raise HTTPException(status_code=502, detail="Weather service unavailable") from exc
 
     if geo.get("is_ocean"):
         disaster_raw = {
@@ -68,10 +77,7 @@ async def risk_quick(req: RiskAssessmentRequest) -> QuickRiskResponse:
 async def risk_enrich(req: RiskAssessmentRequest) -> EnrichRiskResponse:
     # Re-run geocode (fast, cached by Maps) and infer disaster so this endpoint
     # is independently callable from the frontend.
-    try:
-        geo = await reverse_geocode(req.lat, req.lon)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Geocoding failed: {exc}") from exc
+    geo = await reverse_geocode(req.lat, req.lon)  # never raises; falls back to coordinates
 
     try:
         weather_raw = await get_weather(req.lat, req.lon)
@@ -102,8 +108,6 @@ async def risk_enrich(req: RiskAssessmentRequest) -> EnrichRiskResponse:
             errors={"news": None, "charities": None},
         )
 
-    from services.gemini_service import search_charities
-
     # Fire news + charities in parallel (Hybrid: Orthogonal + Gemini)
     results = await asyncio.gather(
         get_headlines(region_name, disaster_type),
@@ -118,26 +122,17 @@ async def risk_enrich(req: RiskAssessmentRequest) -> EnrichRiskResponse:
 
     headlines: list[Headline] = []
     if isinstance(headlines_raw, Exception):
-        errors["news"] = str(headlines_raw)
+        errors["news"] = "News search unavailable"
     else:
-        headlines = [Headline(**h) for h in (headlines_raw or [])]
+        headlines = _valid(Headline, headlines_raw)
 
     charities: list[CharityResult] = []
-    
-    # Merge Gemini results
-    if not isinstance(gemini_raw, Exception) and gemini_raw:
-        charities += [CharityResult(**c) for c in gemini_raw]
+    for batch in (gemini_raw, openmart_raw, nyne_raw):
+        if not isinstance(batch, Exception):
+            charities += _valid(CharityResult, batch)
 
-    # Merge OpenMart results
-    if not isinstance(openmart_raw, Exception) and openmart_raw:
-        charities += [CharityResult(**c) for c in openmart_raw]
-        
-    # Merge NYNE results
-    if not isinstance(nyne_raw, Exception) and nyne_raw:
-        charities += [CharityResult(**c) for c in nyne_raw]
-
-    if isinstance(gemini_raw, Exception) and isinstance(openmart_raw, Exception) and isinstance(nyne_raw, Exception):
-        errors["charities"] = f"Gemini: {gemini_raw} | Ortho: {openmart_raw}"
+    if all(isinstance(batch, Exception) for batch in (gemini_raw, openmart_raw, nyne_raw)):
+        errors["charities"] = "Charity search unavailable"
 
 
     # Deduplicate charities by name

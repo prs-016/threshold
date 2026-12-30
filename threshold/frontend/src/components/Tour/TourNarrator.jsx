@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-const API_BASE =
-  (typeof import.meta !== "undefined" && import.meta?.env?.VITE_API_URL) ||
-  "http://localhost:8000";
+import { API_URL } from "../../config";
 const TOUR_KEY = "threshold_tour_v2";
 
 // ── Tour step definitions ─────────────────────────────────────────────────────
@@ -78,7 +76,7 @@ const STEPS = [
     indicator: { top: "50%", left: "50%", transform: "translate(-50%,-50%)" },
     card: "bottom",
     description:
-      "Regions in the bottom-right quadrant have critical scores and almost no committed capital. These are the blind spots where ecosystems collapse without headlines.",
+      "Regions in the top-right quadrant have critical scores and the largest unfunded gaps. These are the blind spots where ecosystems collapse without headlines.",
   },
   {
     route: "/fund",
@@ -111,7 +109,9 @@ const waveCSS = `
 
 export default function TourNarrator() {
   const navigate = useNavigate();
-  const [visible, setVisible]     = useState(() => !sessionStorage.getItem(TOUR_KEY));
+  const [visible, setVisible]     = useState(() => {
+    try { return !window.sessionStorage.getItem(TOUR_KEY); } catch { return true; }
+  });
   const [started, setStarted]     = useState(false);
   const [stepIdx, setStepIdx]     = useState(0);
   const [audioState, setAudioState] = useState("idle"); // idle|loading|playing|paused|error
@@ -119,6 +119,15 @@ export default function TourNarrator() {
   const [errorMsg, setErrorMsg]   = useState(null);
   const audioRef  = useRef(null);
   const blobUrls  = useRef({}); // cache blob URLs per step
+  const playToken = useRef(0);   // ignores audio that resolves after the user moved on
+
+  const releaseBlobs = useCallback(() => {
+    Object.values(blobUrls.current).forEach((url) => URL.revokeObjectURL(url));
+    // Reset the cache so a replay fetches fresh URLs instead of revoked ones.
+    blobUrls.current = {};
+  }, []);
+
+  useEffect(() => releaseBlobs, [releaseBlobs]);
 
   // Inject CSS once
   useEffect(() => {
@@ -132,8 +141,9 @@ export default function TourNarrator() {
   // Listen for navbar "▶ Tour" button
   useEffect(() => {
     const handler = () => {
+      playToken.current += 1;
       audioRef.current?.pause();
-      sessionStorage.removeItem(TOUR_KEY);
+      try { window.sessionStorage.removeItem(TOUR_KEY); } catch { /* private mode */ }
       setStepIdx(0);
       setStarted(false);
       setAudioState("idle");
@@ -156,7 +166,7 @@ export default function TourNarrator() {
   // Pre-fetch current step audio (and next step in background)
   const fetchAudio = useCallback(async (idx) => {
     if (blobUrls.current[idx]) return blobUrls.current[idx];
-    const resp = await fetch(`${API_BASE}/api/v1/tour/narration?step=${idx}`);
+    const resp = await fetch(`${API_URL}/api/v1/tour/narration?step=${idx}`);
     if (!resp.ok) {
       const body = await resp.json().catch(() => ({}));
       throw new Error(body?.detail || `HTTP ${resp.status}`);
@@ -169,21 +179,25 @@ export default function TourNarrator() {
 
   // Play audio for a given step
   const playStep = useCallback(async (idx) => {
+    const token = ++playToken.current;
     setAudioState("loading");
     setErrorMsg(null);
     setProgress(0);
     try {
       const url = await fetchAudio(idx);
+      if (token !== playToken.current) return;
       // Pre-fetch next step silently
       if (idx + 1 < STEPS.length) fetchAudio(idx + 1).catch(() => {});
 
       const audio = audioRef.current;
+      if (!audio) return;
       audio.src = url;
       audio.load();
       await audio.play();
-      setAudioState("playing");
+      if (token === playToken.current) setAudioState("playing");
     } catch (err) {
-      setErrorMsg(err.message);
+      if (token !== playToken.current) return;
+      setErrorMsg(err?.message ? `Narration unavailable: ${err.message}` : "Narration unavailable");
       setAudioState("error");
     }
   }, [fetchAudio]);
@@ -238,29 +252,35 @@ export default function TourNarrator() {
   }
 
   function endTour() {
-    audioRef.current?.pause();
-    sessionStorage.setItem(TOUR_KEY, "1");
+    playToken.current += 1;
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    }
+    try { window.sessionStorage.setItem(TOUR_KEY, "1"); } catch { /* private mode */ }
     setVisible(false);
-    Object.values(blobUrls.current).forEach(URL.revokeObjectURL);
+    setStarted(false);
+    setAudioState("idle");
+    releaseBlobs();
   }
-
-  if (!visible) return (
-    <audio ref={audioRef} style={{ display: "none" }} />
-  );
 
   const isPlaying = audioState === "playing";
 
+  // One <audio> element for the component's whole life, so the event listeners
+  // wired on mount always point at the element we actually play.
   return (
     <>
-      <audio ref={audioRef} style={{ display: "none" }} />
+      <audio ref={audioRef} style={{ display: "none" }} data-testid="tour-audio" />
 
-      {/* ── Compact bottom-right mini-player — never covers page content ── */}
+      {visible && (
       <div
         className="fixed bottom-5 right-5 z-[500] pointer-events-auto"
         style={{ width: "min(280px, calc(100vw - 40px))", animation: "tourFadeIn 0.3s ease" }}
         key={`tour-${started}-${stepIdx}`}
       >
-        <div className="rounded-2xl border border-white/12 bg-[#050c18]/95 shadow-[0_8px_32px_rgba(0,0,0,0.7)] backdrop-blur-xl overflow-hidden">
+        <div className="rounded-2xl border border-white/10 bg-[#050c18]/95 shadow-[0_8px_32px_rgba(0,0,0,0.7)] backdrop-blur-xl overflow-hidden">
           {/* Colour accent bar */}
           <div className="h-[2px] bg-gradient-to-r from-teal-light/0 via-teal-light to-orange/60" />
 
@@ -385,6 +405,7 @@ export default function TourNarrator() {
           </div>
         </div>
       </div>
+      )}
     </>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import useCounterfactual from "../../hooks/useCounterfactual";
+import { formatMoney } from "../../utils/format";
 import TimelineScrubber from "./TimelineScrubber";
 
 function DataSourceCell({ value }) {
@@ -27,15 +28,6 @@ function DataSourceCell({ value }) {
   );
 }
 
-function formatMoney(value) {
-  if (value >= 1000000000) {
-    return `$${(value / 1000000000).toFixed(1)}B`;
-  }
-  if (value >= 1000000) {
-    return `$${(value / 1000000).toFixed(1)}M`;
-  }
-  return `$${value}`;
-}
 
 export default function CounterfactualEngine({
   caseId,
@@ -76,7 +68,7 @@ export default function CounterfactualEngine({
           </div>
           <div className="rounded-[24px] border border-white/10 bg-black/20 px-5 py-4 text-right">
             <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">{state.source}</div>
-            <div className="mt-1 font-mono text-4xl text-white">{liveEstimate?.cost_multiplier ?? activeCase?.cost_multiplier}x</div>
+            <div className="mt-1 font-mono text-4xl text-white">{liveEstimate?.cost_multiplier ?? activeCase?.cost_multiplier ?? "—"}x</div>
           </div>
         </div>
 
@@ -101,15 +93,15 @@ export default function CounterfactualEngine({
       <section className="grid gap-4 lg:grid-cols-4">
         <div className="rounded-[24px] border border-grey-dark/70 bg-white/[0.03] p-5">
           <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">Prevention cost</div>
-          <div className="mt-2 font-mono text-3xl text-white">{formatMoney(activeCase?.prevention_cost_usd ?? liveEstimate?.prevention_cost ?? 0)}</div>
+          <div className="mt-2 font-mono text-3xl text-white">{formatMoney(activeCase?.prevention_cost_usd ?? liveEstimate?.prevention_cost_usd ?? 0)}</div>
         </div>
         <div className="rounded-[24px] border border-grey-dark/70 bg-white/[0.03] p-5">
           <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">Recovery cost</div>
-          <div className="mt-2 font-mono text-3xl text-white">{formatMoney(activeCase?.recovery_cost_usd ?? liveEstimate?.recovery_cost ?? 0)}</div>
+          <div className="mt-2 font-mono text-3xl text-white">{formatMoney(activeCase?.recovery_cost_usd ?? liveEstimate?.recovery_cost_usd ?? 0)}</div>
         </div>
         <div className="rounded-[24px] border border-grey-dark/70 bg-white/[0.03] p-5">
           <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">Crossed</div>
-          <div className="mt-2 text-2xl text-white">{activeCase?.threshold_crossed_date}</div>
+          <div className="mt-2 text-2xl text-white">{activeCase?.threshold_crossed_date ?? activeCase?.year_crossed ?? "—"}</div>
         </div>
         <div className="rounded-[24px] border border-grey-dark/70 bg-white/[0.03] p-5">
           <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">Data source</div>

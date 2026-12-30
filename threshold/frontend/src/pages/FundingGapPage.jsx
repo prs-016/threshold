@@ -1,19 +1,16 @@
 import { useApiResource } from "../hooks/useApiResource";
-import FundingGapRadar from "../components/FundingGap/FundingGapRadar";
+import FundingGapRadar, { normalizeRow } from "../components/FundingGap/FundingGapRadar";
+import { formatMoney } from "../utils/format";
 
-function formatMoney(value) {
-  if (!value) return "—";
-  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `$${(value / 1_000).toFixed(0)}k`;
-  return `$${value}`;
-}
+const toRows = (rows) => rows.map(normalizeRow);
 
 export default function FundingGapPage() {
-  const { data: gapData } = useApiResource({ endpoint: "/api/v1/funding/gap" });
+  // Fetch once here and hand the rows to the radar so /funding/gap is not requested twice.
+  const { data: gapData, loading, isFallback } = useApiResource({ endpoint: "/api/v1/funding/gap", transform: toRows });
+  const rows = Array.isArray(gapData) ? gapData : [];
 
-  const regionCount = gapData?.length ?? "—";
-  const maxGap = gapData ? Math.max(...gapData.map((r) => r.funding_gap ?? 0)) : null;
-
+  const regionCount = rows.length ? rows.length : "—";
+  const maxGap = rows.length ? Math.max(...rows.map((r) => r.funding_gap ?? 0)) : null;
   return (
     <div className="w-full h-full bg-navy overflow-auto p-8">
       <div className="max-w-7xl mx-auto">
@@ -22,8 +19,8 @@ export default function FundingGapPage() {
             <h1 className="text-3xl font-bold text-white mb-2">The Funding Gap Radar</h1>
             <p className="text-grey-mid max-w-2xl">
               Visualizing the discrepancy between ecological crisis severity and active financial
-              intervention. Regions in the bottom-right quadrant represent systemic market failures
-              requiring immediate capital injection.
+              intervention. Regions in the top-right quadrant pair high threshold proximity with large
+              funding gaps, and need capital first.
             </p>
           </div>
           <div className="flex space-x-4">
@@ -35,12 +32,12 @@ export default function FundingGapPage() {
             </div>
             <div className="bg-navy border border-red-alert/50 px-4 py-2 rounded shadow-[0_0_10px_rgba(192,57,43,0.2)]">
               <div className="text-xs text-grey-mid uppercase tracking-widest">Max Gap</div>
-              <div className="text-xl font-bold text-red-alert">{formatMoney(maxGap)}</div>
+              <div className="text-xl font-bold text-red-alert">{maxGap ? formatMoney(maxGap) : "—"}</div>
             </div>
           </div>
         </div>
 
-        <FundingGapRadar />
+        <FundingGapRadar data={rows} loading={loading} source={isFallback ? "Fallback" : "Live API"} />
       </div>
     </div>
   );

@@ -5,15 +5,16 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models.region import RegionDetail, RegionSummary, RegionTrajectory, StressSignalPoint
+from models.region import RegionDetail, RegionScore, RegionSummary, RegionTrajectory, StressSignalPoint
 from services.ml_service import model_registry
 
 
 router = APIRouter()
 
 
+@router.get("/", response_model=list[RegionSummary], include_in_schema=False)
 @router.get(
-    "/",
+    "",
     response_model=list[RegionSummary],
     summary="List regions",
 )
@@ -166,6 +167,18 @@ def get_region_trajectory(region_id: str, db: Session = Depends(get_db)) -> Regi
 
 
 @router.get(
+    "/{region_id}/score",
+    response_model=RegionScore,
+    summary="Score a region now (ThresholdNet when available, otherwise the scientific heuristic)",
+)
+def get_region_score(region_id: str, db: Session = Depends(get_db)) -> RegionScore:
+    try:
+        return RegionScore(**model_registry.score_region(db, region_id))
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Region not found or has no feature data") from exc
+
+
+@router.get(
     "/{region_id}/stress-signals",
     response_model=list[StressSignalPoint],
     summary="Get recent region signals",
@@ -180,12 +193,13 @@ def get_stress_signals(region_id: str, db: Session = Depends(get_db)) -> list[St
                    dhw_current, bleaching_alert_level
             FROM region_features
             WHERE region_id = :region_id
-            ORDER BY date ASC
+            ORDER BY date DESC
             LIMIT 2000
             """
         ),
         {"region_id": region_id},
     ).fetchall()
+    rows = list(reversed(rows))  # newest 2000, returned oldest-first for charts
     if not rows:
         raise HTTPException(status_code=404, detail="Region signals not found")
     return [

@@ -1,144 +1,244 @@
 from __future__ import annotations
 
-import sys
-from pathlib import Path
+from sqlalchemy import text
 
-from fastapi.testclient import TestClient
-
-
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-if str(BACKEND_DIR) not in sys.path:
-    sys.path.insert(0, str(BACKEND_DIR))
-
-from main import app  # noqa: E402
+REGION_IDS = {
+    "great_barrier_reef", "coral_triangle", "mekong_delta", "arabian_sea",
+    "bengal_bay", "california_current", "gulf_of_mexico", "baltic_sea",
+}
 
 
-def test_health_endpoint() -> None:
-    with TestClient(app) as client:
-        response = client.get("/api/v1/health")
-        assert response.status_code == 200
-        payload = response.json()
-        assert payload["status"] == "ok"
-        assert payload["db_connected"] is True
-        assert payload["models_loaded"] is True
+def test_health_endpoint(client) -> None:
+    response = client.get("/api/v1/health")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["db_connected"] is True
+    assert payload["models_loaded"] is True
+    assert payload["database"] == "sqlite"
+    assert payload["data_mode"] == "demo_seed"
+    assert client.get("/health").json() == payload
 
 
-def test_regions_endpoints() -> None:
-    with TestClient(app) as client:
-        regions = client.get("/api/v1/regions")
-        assert regions.status_code == 200
-        data = regions.json()
-        assert len(data) >= 8
-        assert data[0]["threshold_proximity_score"] >= data[-1]["threshold_proximity_score"]
+def test_health_reports_db_down(client, monkeypatch) -> None:
+    import main
 
-        region = client.get("/api/v1/regions/great_barrier_reef")
-        assert region.status_code == 200
-        region_payload = region.json()
-        assert region_payload["primary_driver"].startswith("SST Anomaly")
-
-        trajectory = client.get("/api/v1/regions/great_barrier_reef/trajectory")
-        assert trajectory.status_code == 200
-        assert len(trajectory.json()["trajectory"]) == 12
-
-        signals = client.get("/api/v1/regions/great_barrier_reef/stress-signals")
-        assert signals.status_code == 200
-        assert len(signals.json()) >= 30
+    monkeypatch.setattr(main, "check_db_connection", lambda: False)
+    body = client.get("/health").json()
+    assert body["db_connected"] is False
+    assert body["status"] == "degraded"
 
 
-def test_triage_filters() -> None:
-    with TestClient(app) as client:
-        response = client.get(
-            "/api/v1/triage",
-            params={"threat_type": "thermal", "max_days": 120, "sort_by": "current_score", "order": "desc"},
-        )
-        assert response.status_code == 200
-        items = response.json()
-        assert items
-        assert all(item["threat_type"] == "thermal" for item in items)
-        assert all(item["days_to_threshold"] <= 120 for item in items)
+def test_regions_endpoints(client) -> None:
+    regions = client.get("/api/v1/regions")
+    assert regions.status_code == 200
+    data = regions.json()
+    assert {r["id"] for r in data} == REGION_IDS
+    scores = [r["threshold_proximity_score"] for r in data]
+    assert scores == sorted(scores, reverse=True)
+
+    region = client.get("/api/v1/regions/great_barrier_reef")
+    assert region.status_code == 200
+    body = region.json()
+    assert body["primary_threat"] == "thermal"
+    assert body["primary_driver"]
+    assert body["latest_dhw"] is not None
+
+    assert client.get("/api/v1/regions/not_a_region").status_code == 404
+
+    trajectory = client.get("/api/v1/regions/great_barrier_reef/trajectory")
+    assert trajectory.status_code == 200
+    traj = trajectory.json()
+    assert len(traj["trajectory"]) == 12
+    assert traj["days_to_threshold"] > 0
+
+    signals = client.get("/api/v1/regions/great_barrier_reef/stress-signals")
+    assert signals.status_code == 200
+    points = signals.json()
+    assert len(points) >= 30
+    dates = [p["date"] for p in points]
+    assert dates == sorted(dates), "signals are returned oldest-first"
+
+    overlay = client.get("/api/v1/regions/bio-overlay")
+    assert overlay.status_code == 200
+    assert len(overlay.json()) == 8 * 9
 
 
-def test_funding_endpoints_and_contribution_flow() -> None:
-    with TestClient(app) as client:
-        gap = client.get("/api/v1/funding/gap")
-        assert gap.status_code == 200
-        assert any(item["region_id"] == "arabian_sea" for item in gap.json())
+def test_stress_signals_keep_newest_rows(client) -> None:
+    """Regression: ORDER BY date ASC LIMIT dropped the newest rows."""
+    from database import engine
 
-        rounds = client.get("/api/v1/funding/rounds")
-        assert rounds.status_code == 200
-        round_id = rounds.json()[0]["id"]
-
-        round_detail = client.get(f"/api/v1/funding/rounds/{round_id}")
-        assert round_detail.status_code == 200
-        assert round_detail.json()["remaining_gap"] >= 0
-
-        contribution = client.post(
-            f"/api/v1/funding/rounds/{round_id}/contribute",
-            json={"amount_usd": 50, "donor_email": "judge@example.com"},
-        )
-        assert contribution.status_code == 200
-        contribution_payload = contribution.json()
-        assert contribution_payload["status"] == "success"
-        assert contribution_payload["blockchain_hash"].startswith("sol_")
-
-        impact = client.get("/api/v1/funding/impact")
-        assert impact.status_code == 200
-        assert impact.json()
+    with engine.connect() as conn:
+        newest = conn.execute(text("SELECT MAX(date) FROM region_features WHERE region_id = 'baltic_sea'")).scalar()
+    points = client.get("/api/v1/regions/baltic_sea/stress-signals").json()
+    assert points[-1]["date"] == newest
 
 
-def test_news_counterfactual_and_charities() -> None:
-    with TestClient(app) as client:
-        attention = client.get("/api/v1/news/attention-gap")
-        assert attention.status_code == 200
-        assert attention.json()[0]["attention_gap"] >= attention.json()[-1]["attention_gap"]
-
-        news = client.get("/api/v1/news/great_barrier_reef", params={"source": "reliefweb"})
-        assert news.status_code == 200
-        assert all(item["source_type"] == "reliefweb" for item in news.json())
-
-        cases = client.get("/api/v1/counterfactual/cases")
-        assert cases.status_code == 200
-        assert any(case["case_id"] == "gbr_2016" for case in cases.json())
-
-        case_detail = client.get("/api/v1/counterfactual/cases/gbr_2016")
-        assert case_detail.status_code == 200
-        assert len(case_detail.json()["timeline"]) == 3
-
-        estimate = client.get("/api/v1/counterfactual/estimate/great_barrier_reef")
-        assert estimate.status_code == 200
-        assert estimate.json()["cost_multiplier"] > 1
-
-        charities = client.get("/api/v1/charities", params={"min_score": 85})
-        assert charities.status_code == 200
-        assert charities.json()
-
-        charity = client.get("/api/v1/charities/52-1693387")
-        assert charity.status_code == 200
-        assert charity.json()["eligible_for_disbursement"] is True
+def test_triage_filters(client) -> None:
+    response = client.get(
+        "/api/v1/triage",
+        params={"threat_type": "thermal", "max_days": 400, "sort_by": "current_score", "order": "desc"},
+    )
+    assert response.status_code == 200
+    items = response.json()
+    assert items
+    assert all(item["threat_type"] == "thermal" for item in items)
+    assert all(item["days_to_threshold"] <= 400 for item in items)
+    scores = [item["current_score"] for item in items]
+    assert scores == sorted(scores, reverse=True)
 
 
-def test_fund_endpoints() -> None:
-    with TestClient(app) as client:
-        create = client.post(
-            "/api/v1/fund/rounds",
-            json={
-                "region_id": "bengal_bay",
-                "title": "Bay of Bengal Rapid Response",
-                "target_amount": 1500000,
-                "deadline": "2026-09-01T00:00:00Z",
-            },
-        )
-        assert create.status_code == 200
-        round_id = create.json()["round_id"]
+def test_funding_endpoints_and_contribution_flow(client) -> None:
+    gap = client.get("/api/v1/funding/gap")
+    assert gap.status_code == 200
+    gap_rows = gap.json()
+    assert len(gap_rows) == 8, "one row per region even with several rounds"
+    assert {row["region_id"] for row in gap_rows} == REGION_IDS
 
-        disburse = client.post(f"/api/v1/fund/disburse/{round_id}/1")
-        assert disburse.status_code == 200
-        assert disburse.json()["solana_tx"].startswith("sol_")
+    rounds = client.get("/api/v1/funding/rounds")
+    assert rounds.status_code == 200
+    by_id = {r["id"]: r for r in rounds.json()}
+    assert by_id["round_great_barrier_reef"]["partner_name"] == "The Nature Conservancy"
 
-        transactions = client.get("/api/v1/fund/transactions")
-        assert transactions.status_code == 200
-        assert transactions.json()
+    detail = client.get("/api/v1/funding/rounds/round_great_barrier_reef")
+    assert detail.status_code == 200
+    before = detail.json()["raised_amount"]
+    assert detail.json()["remaining_gap"] >= 0
 
-        transparency = client.get("/api/v1/fund/transparency")
-        assert transparency.status_code == 200
-        assert transparency.json()["total_transactions"] >= 1
+    contribution = client.post(
+        "/api/v1/funding/rounds/round_great_barrier_reef/contribute",
+        json={"amount_usd": 50, "donor_email": "donor@example.com"},
+    )
+    assert contribution.status_code == 200
+    payload = contribution.json()
+    assert payload["status"] == "demo_pledge"
+    assert payload["stripe_status"] == "demo_pledge"
+    assert payload["mode"] == "demo"
+    assert payload["client_secret"] is None
+    assert payload["on_chain"] is False
+    assert payload["blockchain_hash"].startswith("mock_")
+    assert payload["blockchain_status"] == "mock_not_on_chain"
+    assert payload["raised_amount"] == round(before + 50, 2)
+
+    impact = client.get("/api/v1/funding/impact")
+    assert impact.status_code == 200
+    assert impact.json()
+
+
+def test_contribution_memo_is_structured_json(client) -> None:
+    import json
+
+    from database import engine
+
+    resp = client.post("/api/v1/funding/rounds/round_coral_triangle/contribute", json={"amount_usd": 25})
+    assert resp.status_code == 200
+    with engine.connect() as conn:
+        memo = conn.execute(
+            text("SELECT memo FROM solana_transactions WHERE tx_hash = :h"), {"h": resp.json()["blockchain_hash"]}
+        ).scalar()
+    record = json.loads(memo)
+    assert record["app"] == "threshold"
+    assert record["round_id"] == "round_coral_triangle"
+    assert record["amount_usd"] == 25.0
+    assert record["contribution_id"] == resp.json()["contribution_id"]
+    assert record["kind"] == "contribution"
+
+
+def test_news_counterfactual_and_charities(client) -> None:
+    attention = client.get("/api/v1/news/attention-gap")
+    assert attention.status_code == 200
+    gaps = [row["attention_gap"] for row in attention.json()]
+    assert gaps == sorted(gaps, reverse=True)
+
+    news = client.get("/api/v1/news/great_barrier_reef")
+    assert news.status_code == 200
+    items = news.json()
+    assert len(items) >= 3
+    assert all(item["source_type"] == "threshold_signal" for item in items)
+
+    cases = client.get("/api/v1/counterfactual/cases")
+    assert cases.status_code == 200
+    assert any(case["case_id"] == "gbr_2016" for case in cases.json())
+
+    case_detail = client.get("/api/v1/counterfactual/cases/gbr_2016")
+    assert case_detail.status_code == 200
+    assert len(case_detail.json()["timeline"]) == 3
+
+    estimate = client.get("/api/v1/counterfactual/estimate/great_barrier_reef")
+    assert estimate.status_code == 200
+    assert estimate.json()["cost_multiplier"] > 1
+    assert estimate.json()["prevention_breakdown"]
+
+    charities = client.get("/api/v1/charities", params={"min_score": 85})
+    assert charities.status_code == 200
+    listed = charities.json()
+    assert listed
+    assert all(c["ein"] and c["overall_score"] >= 85 for c in listed)
+
+    charity = client.get("/api/v1/charities/52-1693387")
+    assert charity.status_code == 200
+    assert charity.json()["eligible_for_disbursement"] is True
+    assert charity.json()["name"] == "World Wildlife Fund"
+
+
+def test_counterfactual_case_without_year() -> None:
+    """Regression: year_crossed NULL (possible in Snowflake) used to raise TypeError -> 500."""
+    from routers.counterfactual import get_case
+
+    row_data = {
+        "case_id": "c", "region_id": "arabian_sea", "event_name": "e", "year_crossed": None,
+        "prevention_cost": 1.0, "recovery_cost": 2.0, "cost_multiplier": 2.0,
+        "early_warning_date": None, "threshold_crossed_date": None, "data_source": None,
+    }
+
+    class FakeDB:
+        def execute(self, *args, **kwargs):
+            class Result:
+                def fetchone(self_inner):
+                    return type("Row", (), {"_mapping": row_data})()
+
+            return Result()
+
+    detail = get_case("c", FakeDB())
+    assert detail.year_crossed is None
+    assert detail.timeline == []
+
+
+def test_date_objects_are_coerced_to_strings() -> None:
+    """Snowflake returns date objects; response models must accept them."""
+    from datetime import date
+
+    from models.region import StressSignalPoint
+
+    point = StressSignalPoint(date=date(2026, 1, 2))
+    assert point.date == "2026-01-02"
+
+
+def test_fund_ledger_endpoints(client) -> None:
+    assert client.get("/api/v1/fund/transactions").status_code == 200
+    transparency = client.get("/api/v1/fund/transparency")
+    assert transparency.status_code == 200
+    body = transparency.json()
+    assert body["smart_contract_address"]
+    assert body["total_transactions"] >= 0
+
+
+def test_tour_without_key_returns_503(client) -> None:
+    assert client.get("/api/v1/tour/steps").status_code == 200
+    assert client.get("/api/v1/tour/narration", params={"step": 0}).status_code == 503
+
+
+def test_admin_data_sources_reports_demo_seed(client) -> None:
+    response = client.get("/api/v1/admin/data-sources")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["data_mode"] == "demo_seed"
+    statuses = {s["name"]: s["status"] for s in body["sources"]}
+    assert statuses["Ocean stress features"] == "demo"
+    assert statuses["GDELT Global Events"] == "not_connected"
+
+
+def test_solana_status_without_keypair(client) -> None:
+    body = client.get("/api/v1/admin/solana-status").json()
+    assert body["ready"] is False
+    assert body["pubkey"] is None

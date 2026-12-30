@@ -13,8 +13,8 @@ setup: |
   jupyter lab --ip=0.0.0.0 --no-browser --allow-root &
 
 env:
-  SNOWFLAKE_USER: PRS016
-  SNOWFLAKE_ACCOUNT: TWBDGDJ-KWB81325
+  # SNOWFLAKE_USER: <set in Brev secrets>
+  # SNOWFLAKE_ACCOUNT: <set in Brev secrets>
   SNOWFLAKE_DATABASE: THRESHOLD_DB
   SNOWFLAKE_SCHEMA: PUBLIC
   SNOWFLAKE_WAREHOUSE: COMPUTE_WH

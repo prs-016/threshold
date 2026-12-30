@@ -1,3 +1,7 @@
+# Local development stack for THRESHOLD.
+#   cp .env.example .env      # optional; every value may stay empty (demo mode)
+#   docker compose up --build
+# Frontend: http://localhost:3000   Backend: http://localhost:8000
 services:
   backend:
     build:
@@ -6,67 +10,51 @@ services:
     ports:
       - "8000:8000"
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: sqlite:////app/backend/threshold.db
-      PYTHONPATH: /app/backend
-    volumes:
-      - ./:/app
-    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
-    working_dir: /app/backend
+      PORT: "8000"
+      # CORS defaults already allow http://localhost:3000 and :5173.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
 
   frontend:
     build:
       context: .
       dockerfile: frontend/Dockerfile
+      target: dev
     ports:
       - "3000:3000"
-    env_file:
-      - .env
     environment:
-      REACT_APP_API_URL: ${REACT_APP_API_URL:-http://localhost:8000}
+      # Read by the browser, so it must be the URL your browser uses for the API.
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+      VITE_STRIPE_PUBLISHABLE_KEY: ${VITE_STRIPE_PUBLISHABLE_KEY:-}
     volumes:
       - ./frontend:/app
       - /app/node_modules
     command: npm run dev -- --host 0.0.0.0 --port 3000
+    depends_on:
+      backend:
+        condition: service_healthy
 
-  data_pipeline:
-    build:
-      context: .
-      dockerfile: data/Dockerfile
-    env_file:
-      - .env
-    volumes:
-      - ./:/app
-    working_dir: /app/data
-    command: python run_all_ingestion.py
-    profiles:
-      - data
-
+  # Optional Solana client smoke test: docker compose --profile blockchain up blockchain_client
   blockchain_client:
     image: node:20-bookworm-slim
     env_file:
-      - .env
+      - path: .env
+        required: false
     working_dir: /app/blockchain
     volumes:
-      - ./:/app
+      - ./blockchain:/app/blockchain
     command: sh -lc "npm install --no-fund --no-audit && node client/interact.js health"
     profiles:
       - blockchain
-
-  cdk:
-    build:
-      context: .
-      dockerfile: infrastructure/Dockerfile
-    env_file:
-      - .env
-    volumes:
-      - ./:/app
-      - /var/run/docker.sock:/var/run/docker.sock
-    working_dir: /app/infrastructure
-    environment:
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
-      - AWS_REGION=us-west-2
-    profiles:
-      - cdk

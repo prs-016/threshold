@@ -1,17 +1,70 @@
-API Notes
-=========
+API Reference
+=============
 
-The current backend exposes its application routes under ``/api/v1`` and the health endpoint at ``/health``.
+Application routes live under ``/api/v1``. The OpenAPI schema is at
+``/api/v1/openapi.json`` and interactive docs at ``/docs``. Health checks:
+``GET /health`` and ``GET /api/v1/health``.
 
-Key route groups
-----------------
+Routes marked **admin** need the ``X-Admin-Token`` header to match the
+``ADMIN_TOKEN`` environment variable. The OpenAPI schema is the source of
+truth; this page is a map.
 
-- ``/api/v1/regions``
-- ``/api/v1/triage``
-- ``/api/v1/funding``
-- ``/api/v1/news``
-- ``/api/v1/counterfactual``
-- ``/api/v1/charities``
-- ``/api/v1/fund``
+Regions
+-------
 
-The OpenAPI schema is served from ``/api/v1/openapi.json`` in the current backend configuration.
+- ``GET /api/v1/regions``: all regions with their current scores.
+- ``GET /api/v1/regions/bio-overlay``: biological overlay data for the globe.
+- ``GET /api/v1/regions/{region_id}``: region detail.
+- ``GET /api/v1/regions/{region_id}/trajectory``: score history and forecast.
+- ``GET /api/v1/regions/{region_id}/stress-signals``: the signals behind a score.
+- ``/api/v1/regions/{region_id}/score``: score breakdown / rescore for one region
+  (rescoring is **admin**).
+
+Triage and news
+---------------
+
+- ``GET /api/v1/triage``: regions ordered by days to threshold.
+- ``GET /api/v1/news/attention-gap``: media attention compared with risk.
+- ``GET /api/v1/news/{region_id}``: recent coverage for a region.
+
+Funding and fund flows
+----------------------
+
+- ``GET /api/v1/funding/gap``: risk compared with committed funding.
+- ``GET /api/v1/funding/rounds`` and ``GET /api/v1/funding/rounds/{round_id}``.
+- ``POST /api/v1/funding/rounds/{round_id}/contribute``: demo pledge, or a
+  Stripe test-mode payment when Stripe keys are set. Recorded on Solana devnet.
+- ``GET /api/v1/funding/impact``: outcomes of funded rounds.
+- ``POST /api/v1/fund/rounds``: create a funding round (**admin**).
+- ``POST /api/v1/fund/disburse/{round_id}/{tranche}``: release a tranche (**admin**).
+- ``GET /api/v1/fund/transactions``: ledger entries with explorer links.
+- ``GET /api/v1/fund/transparency``: totals for the transparency view.
+
+Counterfactuals and charities
+-----------------------------
+
+- ``GET /api/v1/counterfactual/cases`` and ``GET /api/v1/counterfactual/cases/{case_id}``.
+- ``GET /api/v1/counterfactual/estimate/{region_id}``: prevention vs recovery cost.
+- ``GET /api/v1/charities`` and ``GET /api/v1/charities/{ein}``.
+
+Risk assessment
+---------------
+
+- ``POST /api/v1/risk-assessment/quick``: model-only risk score for a location.
+- ``POST /api/v1/risk-assessment/enrich``: adds news context and charity
+  suggestions through Gemini; falls back to a model-only answer with no key.
+
+Tsunamis and tour
+-----------------
+
+- ``GET /api/v1/tsunamis``: historical tsunami events for the globe layer.
+- ``GET /api/v1/tour/steps``: guided tour step metadata.
+- ``GET /api/v1/tour/narration``: tour audio from ElevenLabs when a key is set.
+
+Admin
+-----
+
+- ``GET /api/v1/admin/data-sources``: data source statistics.
+- ``GET /api/v1/admin/solana-status``: server signer status and devnet balance.
+- ``POST /api/v1/admin/refresh-data`` and ``POST /api/v1/admin/refresh-data/sync`` (**admin**).
+- ``POST /api/v1/admin/score-update`` and ``POST /api/v1/admin/score-update/sync`` (**admin**).

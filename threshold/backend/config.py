@@ -2,15 +2,27 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 BACKEND_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BACKEND_DIR.parent
 
+DEFAULT_CORS_ORIGINS = (
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+)
+
 
 class Settings(BaseSettings):
+    """All runtime configuration comes from environment variables (or threshold/.env).
+
+    Every secret defaults to an empty string so the app runs in demo mode with
+    no configuration at all.
+    """
+
     model_config = SettingsConfigDict(
         env_file=str(REPO_ROOT / ".env"),
         env_file_encoding="utf-8",
@@ -18,37 +30,51 @@ class Settings(BaseSettings):
     )
 
     project_name: str = "THRESHOLD API"
-    version: str = "1.0.0"
+    version: str = "1.1.0"
     api_v1_str: str = "/api/v1"
-    cors_origins: list[str] = Field(
-        default_factory=lambda: [
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-        ]
-    )
+
+    # Comma-separated list, e.g. "https://threshold.vercel.app,http://localhost:5173".
+    # Kept as a plain string so pydantic-settings does not try to JSON-decode it.
+    cors_origins: str = ""
 
     database_url: str = f"sqlite:///{(BACKEND_DIR / 'threshold.db').as_posix()}"
     demo_mode: bool = True
+    # Largest single contribution accepted while demo_mode is on.
+    demo_max_contribution_usd: float = 10_000.0
+
+    # Shared secret for admin and fund-management writes (X-Admin-Token header).
+    # Empty means those endpoints are closed (403).
+    admin_token: str = ""
 
     stripe_secret_key: str = ""
     stripe_publishable_key: str = ""
     stripe_webhook_secret: str = ""
 
     solana_rpc_url: str = "https://api.devnet.solana.com"
-    solana_program_id: str = "threshold-demo-program"
+    solana_program_id: str = ""
     solana_usdc_mint: str = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+    # Signer for devnet memos: a JSON array of 64 ints or a base58 secret key.
+    solana_keypair: str = ""
+    solana_auto_airdrop: bool = False
 
     orthogonal_api_key: str = ""
     google_maps_api_key: str = ""
     gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
     elevenlabs_api_key: str = ""
     elevenlabs_voice_id: str = "pNInz6obpgDQGcFmaJgB"  # Adam — deep, authoritative
+
     snowflake_account: str = ""
     snowflake_user: str = ""
     snowflake_password: str = ""
     snowflake_database: str = "THRESHOLD_DB"
     snowflake_schema: str = "PUBLIC"
+    snowflake_warehouse: str = ""
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        parsed = [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]
+        return parsed or list(DEFAULT_CORS_ORIGINS)
+
 
 settings = Settings()

@@ -1,14 +1,6 @@
 import React from "react";
+import { formatMoney } from "../../utils/format";
 
-function formatMoney(value) {
-  if (value >= 1000000000) {
-    return `$${(value / 1000000000).toFixed(1)}B`;
-  }
-  if (value >= 1000000) {
-    return `$${(value / 1000000).toFixed(1)}M`;
-  }
-  return `$${value}`;
-}
 
 export default function BranchingPaths({ estimate, region }) {
   const prevention = estimate?.prevention_cost_usd ?? 0;

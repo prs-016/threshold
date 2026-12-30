@@ -13,8 +13,8 @@ function NewsColumn({ title, eyebrow, items }) {
       <div className="text-xs uppercase tracking-[0.25em] text-grey-mid">{eyebrow}</div>
       <h4 className="mt-2 text-xl font-semibold text-white">{title}</h4>
       <div className="mt-4 space-y-3">
-        {items.map((item) => (
-          <article key={item.id} className="rounded-[18px] border border-grey-dark/60 bg-white/[0.03] p-4">
+        {items.map((item, index) => (
+          <article key={item.id ?? item.url ?? index} className="rounded-[18px] border border-grey-dark/60 bg-white/[0.03] p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="text-sm font-medium text-white">{item.title}</div>
               <div className="text-xs uppercase tracking-[0.16em] text-grey-mid">{item.date}</div>

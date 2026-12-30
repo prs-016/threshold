@@ -3,9 +3,11 @@ from __future__ import annotations
 from typing import Optional
 from pydantic import BaseModel
 
+from ._types import DateStr, OptionalDateStr
+
 
 class CounterfactualTimelinePoint(BaseModel):
-    date: str
+    date: DateStr
     event: str
     score: float
 
@@ -14,15 +16,15 @@ class CounterfactualCaseSummary(BaseModel):
     case_id: str
     region_id: str
     event_name: str
-    year_crossed: int
+    year_crossed: Optional[int] = None
     prevention_cost: float
     recovery_cost: float
     cost_multiplier: float
 
 
 class CounterfactualCaseDetail(CounterfactualCaseSummary):
-    early_warning_date: Optional[str] = None
-    threshold_crossed_date: Optional[str] = None
+    early_warning_date: OptionalDateStr = None
+    threshold_crossed_date: OptionalDateStr = None
     data_source: Optional[str] = None
     timeline: list[CounterfactualTimelinePoint] = []
 

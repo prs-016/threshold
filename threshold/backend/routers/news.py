@@ -70,7 +70,6 @@ async def get_news(
         from services.gemini_service import search_news
         region_row = db.execute(text("SELECT name, primary_threat FROM regions WHERE id = :rid"), {"rid": region_id}).fetchone()
         if region_row:
-            import asyncio
             live_news = await search_news(region_row[0], region_row[1])
             return base_news + live_news
 

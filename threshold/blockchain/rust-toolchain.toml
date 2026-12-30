@@ -1,0 +1,7 @@
+# Host toolchain used for `cargo check/clippy/test` and Anchor's IDL build.
+# `anchor build` compiles the on-chain .so with Solana's platform-tools rustc,
+# not this one. Verified with anchor-lang 0.31.1.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

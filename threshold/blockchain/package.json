@@ -1,17 +1,22 @@
 {
   "name": "threshold-blockchain",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "commonjs",
   "scripts": {
+    "test": "node --test tests/*.test.js",
+    "test:rust": "cargo test",
     "health": "node client/interact.js health",
     "validate-env": "node client/deploy.js validate-env",
-    "round:init": "node client/interact.js init-round"
+    "round:init": "node client/interact.js init-round",
+    "idl:copy": "cp target/idl/threshold_fund.json idl/threshold_fund.json"
   },
   "dependencies": {
-    "@coral-xyz/anchor": "^0.30.1",
-    "@solana/spl-token": "^0.4.8",
+    "@coral-xyz/anchor": "0.31.1",
     "@solana/web3.js": "^1.95.3",
     "dotenv": "^16.4.5"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }

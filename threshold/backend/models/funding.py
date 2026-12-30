@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Optional
 from pydantic import BaseModel, Field
 
+from ._types import DateStr
+
 
 class FundingGapItem(BaseModel):
     region_id: str
@@ -24,30 +26,37 @@ class FundingRoundSummary(BaseModel):
     target_amount: float
     raised_amount: float
     status: str
-    deadline: str
+    deadline: DateStr
     cost_multiplier: float
     threat_type: str
+    partner_ein: Optional[str] = None
+    partner_name: Optional[str] = None
 
 
 class FundingRoundDetail(FundingRoundSummary):
-    partner_ein: Optional[str] = None
     remaining_gap: float
-    partner_name: Optional[str] = None
 
 
 class ContributionRequest(BaseModel):
     amount_usd: float = Field(gt=0, examples=[50])
-    donor_email: Optional[str] = Field(default=None, examples=["donor@example.com"])
+    donor_email: Optional[str] = Field(default=None, max_length=254, examples=["donor@example.com"])
 
 
 class ContributionResponse(BaseModel):
-    status: str
+    status: str = Field(description="demo_pledge (no money moved) or requires_payment (confirm client_secret with Stripe.js)")
+    mode: str = Field(description="demo or stripe_test")
+    contribution_id: str
     round_id: str
     amount_usd: float
     stripe_payment_intent: str
     stripe_status: str
-    blockchain_hash: str
+    client_secret: Optional[str] = None
+    publishable_key: Optional[str] = None
+    blockchain_hash: Optional[str] = None
     blockchain_status: str
+    on_chain: bool = False
+    explorer_url: Optional[str] = None
+    raised_amount: float
 
 
 class FundingImpactItem(BaseModel):
@@ -61,7 +70,7 @@ class FundingImpactItem(BaseModel):
 
 class FundingRoundCreateRequest(BaseModel):
     region_id: str
-    title: str
-    target_amount: float = Field(gt=0)
+    title: str = Field(min_length=3, max_length=200)
+    target_amount: float = Field(gt=0, le=1_000_000_000)
     deadline: str
     partner_ein: Optional[str] = None

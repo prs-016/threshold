@@ -7,7 +7,13 @@ from config import settings
 ORTHO_BASE = "https://api.orth.sh/v1/run"
 
 
+class OrthoNotConfigured(RuntimeError):
+    """Raised before any network call when ORTHOGONAL_API_KEY is empty."""
+
+
 async def ortho_post(api: str, path: str, *, query: dict | None = None, body: dict | None = None) -> dict:
+    if not settings.orthogonal_api_key:
+        raise OrthoNotConfigured("ORTHOGONAL_API_KEY is not set")
     payload: dict = {"api": api, "path": path}
     if query:
         payload["query"] = query

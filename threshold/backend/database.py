@@ -1,39 +1,57 @@
 from __future__ import annotations
-from typing import Optional
 
 import logging
-from contextlib import contextmanager
-
-logger = logging.getLogger(__name__)
-from datetime import datetime, timezone
-from typing import Any, Iterator
 import urllib.parse
+from contextlib import contextmanager
+from typing import Any, Iterator, Optional
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from config import settings
 
+logger = logging.getLogger(__name__)
 
-def _get_engine():
-    if settings.snowflake_account and settings.snowflake_user:
-        try:
-            print("Sponsor Integration Active: Establishing dynamic connection to Snowflake Warehouse...")
-            safe_password = urllib.parse.quote_plus(settings.snowflake_password)
-            snowflake_url = f"snowflake://{settings.snowflake_user}:{safe_password}@{settings.snowflake_account}/{settings.snowflake_database}/{settings.snowflake_schema}"
-            eng = create_engine(snowflake_url, future=True)
-            with eng.connect() as test_conn:
-                pass
-            return eng
-        except Exception as e:
-            print(f"Warning: Snowflake connection failed, falling back to SQLite. Error: {e}")
 
-    print("Executing locally with SQLite proxy datastore.")
+def _sqlite_engine() -> Engine:
+    url = settings.database_url
     return create_engine(
-        settings.database_url,
-        connect_args={"check_same_thread": False} if settings.database_url.startswith("sqlite") else {},
+        url,
+        connect_args={"check_same_thread": False} if url.startswith("sqlite") else {},
         future=True,
     )
+
+
+def _get_engine() -> Engine:
+    """Snowflake when all of account/user/password are set, otherwise SQLite.
+
+    No network is touched unless Snowflake credentials are configured.
+    """
+    if settings.snowflake_account and settings.snowflake_user and settings.snowflake_password:
+        try:
+            safe_user = urllib.parse.quote_plus(settings.snowflake_user)
+            safe_password = urllib.parse.quote_plus(settings.snowflake_password)
+            snowflake_url = (
+                f"snowflake://{safe_user}:{safe_password}@{settings.snowflake_account}"
+                f"/{settings.snowflake_database}/{settings.snowflake_schema}"
+            )
+            if settings.snowflake_warehouse:
+                snowflake_url += f"?warehouse={urllib.parse.quote_plus(settings.snowflake_warehouse)}"
+            eng = create_engine(snowflake_url, future=True)
+            with eng.connect():
+                pass
+            logger.info("Connected to Snowflake database %s", settings.snowflake_database)
+            return eng
+        except Exception as exc:  # pragma: no cover - needs real Snowflake
+            logger.warning("Snowflake connection failed, falling back to SQLite: %s", exc)
+
+    logger.info("Using SQL database at %s", settings.database_url.split("://", 1)[0])
+    return _sqlite_engine()
+
+
+def is_sqlite(eng: Engine | None = None) -> bool:
+    return (eng or engine).dialect.name == "sqlite"
 
 
 engine = _get_engine()
@@ -277,17 +295,36 @@ def _ensure_column(conn: Any, table_name: str, column_name: str, column_sql: str
     if conn.dialect.name == "snowflake":
         query = f"SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = '{table_name.upper()}'"
         existing_columns = {row[0].lower() for row in conn.execute(text(query)).fetchall()}
-    else:
+    elif conn.dialect.name == "sqlite":
         existing_columns = {
             row[1].lower()
             for row in conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
         }
+    else:
+        from sqlalchemy import inspect as sa_inspect
+
+        existing_columns = {col["name"].lower() for col in sa_inspect(conn).get_columns(table_name)}
     if column_name.lower() not in existing_columns:
         conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_sql}"))
 
 
-def get_last_data_refresh(db: Session) -> Optional[str]:
-    row = db.execute(
-        text("SELECT value FROM app_meta WHERE key = 'last_data_refresh'")
-    ).fetchone()
+def get_app_meta(db: Session, key: str) -> Optional[str]:
+    try:
+        row = db.execute(text("SELECT value FROM app_meta WHERE key = :key"), {"key": key}).fetchone()
+    except Exception:
+        return None
     return row[0] if row else None
+
+
+def get_last_data_refresh(db: Session) -> Optional[str]:
+    return get_app_meta(db, "last_data_refresh")
+
+
+def check_db_connection() -> bool:
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return True
+    except Exception as exc:
+        logger.warning("Database health check failed: %s", exc)
+        return False

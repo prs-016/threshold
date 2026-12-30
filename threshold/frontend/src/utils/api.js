@@ -1,50 +1,76 @@
-const API_BASE = import.meta?.env?.VITE_API_URL || "http://localhost:8000";
+import { API_URL } from "../config";
 
-async function request(path, options = {}) {
-  const response = await fetch(`${API_BASE}${path}`, {
+export class ApiError extends Error {
+  constructor(message, { status, path, detail } = {}) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.path = path;
+    this.detail = detail;
+  }
+}
+
+/**
+ * fetch() wrapper for the THRESHOLD API.
+ * Options are spread first so the merged headers object is never overwritten
+ * by a caller-supplied `headers` key.
+ */
+export async function request(path, options = {}) {
+  const { headers, ...rest } = options;
+  const response = await fetch(`${API_URL}${path}`, {
+    ...rest,
     headers: {
-      "Content-Type": "application/json",
-      ...(options.headers || {}),
+      ...(rest.body != null ? { "Content-Type": "application/json" } : {}),
+      Accept: "application/json",
+      ...(headers || {}),
     },
-    ...options,
   });
 
   if (!response.ok) {
-    throw new Error(`API request failed for ${path}: ${response.status}`);
+    let detail;
+    try {
+      const body = await response.json();
+      detail = typeof body?.detail === "string" ? body.detail : undefined;
+    } catch {
+      // non-JSON error body
+    }
+    throw new ApiError(detail || `API request failed for ${path}: ${response.status}`, {
+      status: response.status,
+      path,
+      detail,
+    });
   }
 
+  if (response.status === 204) {
+    return null;
+  }
   return response.json();
 }
 
+const post = (path, payload) => request(path, { method: "POST", body: JSON.stringify(payload) });
+
 export const api = {
   getRegions: () => request("/api/v1/regions"),
-  getRegion: (id) => request(`/api/v1/regions/${id}`),
-  getRegionTrajectory: (id) => request(`/api/v1/regions/${id}/trajectory`),
-  getStressSignals: (id) => request(`/api/v1/regions/${id}/stress-signals`),
-  getTriage: (query = "") => request(`/api/v1/triage${query ? `?${query}` : ""}`),
+  getRegion: (id) => request(`/api/v1/regions/${encodeURIComponent(id)}`),
+  getRegionScore: (id) => request(`/api/v1/regions/${encodeURIComponent(id)}/score`),
+  getRegionTrajectory: (id) => request(`/api/v1/regions/${encodeURIComponent(id)}/trajectory`),
+  getStressSignals: (id) => request(`/api/v1/regions/${encodeURIComponent(id)}/stress-signals`),
+  getBioOverlay: () => request("/api/v1/regions/bio-overlay"),
+  getTriage: (query = "") => request(`/api/v1/triage${query ? `?${query.replace(/^\?/, "")}` : ""}`),
+  getTsunamis: () => request("/api/v1/tsunamis"),
   getFundingGap: () => request("/api/v1/funding/gap"),
   getFundingRounds: () => request("/api/v1/funding/rounds"),
-  getFundingRound: (id) => request(`/api/v1/funding/rounds/${id}`),
-  contribute: (roundId, payload) =>
-    request(`/api/v1/funding/rounds/${roundId}/contribute`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+  getFundingRound: (id) => request(`/api/v1/funding/rounds/${encodeURIComponent(id)}`),
+  contribute: (roundId, payload) => post(`/api/v1/funding/rounds/${encodeURIComponent(roundId)}/contribute`, payload),
   getImpact: () => request("/api/v1/funding/impact"),
-  getNews: (regionId) => request(`/api/v1/news/${regionId}`),
+  getNews: (regionId) => request(`/api/v1/news/${encodeURIComponent(regionId)}`),
   getCounterfactualCases: () => request("/api/v1/counterfactual/cases"),
-  getCounterfactualCase: (caseId) => request(`/api/v1/counterfactual/cases/${caseId}`),
-  getCounterfactualEstimate: (regionId) => request(`/api/v1/counterfactual/estimate/${regionId}`),
+  getCounterfactualCase: (caseId) => request(`/api/v1/counterfactual/cases/${encodeURIComponent(caseId)}`),
+  getCounterfactualEstimate: (regionId) =>
+    request(`/api/v1/counterfactual/estimate/${encodeURIComponent(regionId)}`),
   getTransactions: () => request("/api/v1/fund/transactions"),
   getTransparency: () => request("/api/v1/fund/transparency"),
-  riskQuick: (lat, lon) =>
-    request("/api/v1/risk-assessment/quick", {
-      method: "POST",
-      body: JSON.stringify({ lat, lon }),
-    }),
-  riskEnrich: (lat, lon) =>
-    request("/api/v1/risk-assessment/enrich", {
-      method: "POST",
-      body: JSON.stringify({ lat, lon }),
-    }),
+  getDataSources: () => request("/api/v1/admin/data-sources"),
+  riskQuick: (lat, lon) => post("/api/v1/risk-assessment/quick", { lat, lon }),
+  riskEnrich: (lat, lon) => post("/api/v1/risk-assessment/enrich", { lat, lon }),
 };

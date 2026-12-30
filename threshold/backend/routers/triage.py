@@ -12,8 +12,9 @@ from models.region import TriageItem
 router = APIRouter()
 
 
+@router.get("/", response_model=list[TriageItem], include_in_schema=False)
 @router.get(
-    "/",
+    "",
     response_model=list[TriageItem],
     summary="Get the triage queue",
 )

@@ -1,4 +1,27 @@
-node_modules
-infrastructure/cdk.out
+# Keep secrets, local databases and build output out of the Docker build context.
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
 .git
-__pycache__
+**/.git
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.solana_key
+.DS_Store
+**/.DS_Store
+
+# Frontend and blockchain are not part of the backend image.
+frontend/node_modules
+frontend/dist
+blockchain/node_modules
+blockchain/target
+blockchain/.anchor
+
+# Notebooks, training data and docs aren't needed at runtime.
+ml/notebooks
+ml/training
+docs/_build

@@ -1,5 +1,7 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import { AlertTriangle, Clock3, Radar } from "lucide-react";
+import { formatAlertLevel } from "../../utils/format";
 import useRegionBrief from "../../hooks/useRegionBrief";
 
 import BranchingPaths from "./BranchingPaths";
@@ -16,6 +18,7 @@ export default function RegionBrief({
   estimate,
   charities,
   breakdown,
+  roundId,
   loading: loadingOverride,
 }) {
   const brief = useRegionBrief(regionId);
@@ -28,14 +31,36 @@ export default function RegionBrief({
   const loading = loadingOverride ?? brief.loading;
   const score = Number(region?.current_score ?? region?.threshold_proximity_score ?? 0);
 
-  if (!region) {
+  const regionLoading = data ? false : loadingOverride ?? brief.regionLoading;
+
+  if (!region && regionLoading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
           <div className="mx-auto h-12 w-12 animate-spin rounded-full border-4 border-teal/30 border-t-teal-light" />
-          <p className="mt-4 text-sm uppercase tracking-[0.25em] text-grey-mid">
-            {loading ? "Syncing intelligence feed…" : "Region not found"}
+          <p className="mt-4 text-sm uppercase tracking-[0.25em] text-grey-mid">Syncing intelligence feed…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!region) {
+    const notFound = !brief.regionError || brief.regionError.status === 404;
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center" data-testid="region-not-found">
+        <div className="max-w-md rounded-[28px] border border-grey-dark/80 bg-white/[0.03] p-8 text-center">
+          <h2 className="text-2xl font-semibold text-white">{notFound ? "Region not found" : "Couldn't load this region"}</h2>
+          <p className="mt-3 text-sm text-grey-mid">
+            {notFound
+              ? `There is no monitored region with the id "${regionId}".`
+              : "The API did not respond. Check that the backend is running and VITE_API_URL points at it."}
           </p>
+          <Link
+            to="/triage"
+            className="mt-6 inline-block rounded-full border border-teal-light/40 px-4 py-2 text-sm text-teal-light hover:bg-teal/10"
+          >
+            Back to the triage queue
+          </Link>
         </div>
       </div>
     );
@@ -67,14 +92,14 @@ export default function RegionBrief({
               <Clock3 className="h-4 w-4 text-orange" />
               Days to threshold
             </div>
-            <div className="mt-2 font-mono text-3xl text-white">{region.days_to_threshold}</div>
+            <div className="mt-2 font-mono text-3xl text-white">{region.days_to_threshold ?? "—"}</div>
           </div>
           <div className="rounded-[24px] border border-grey-dark/70 bg-black/20 p-4">
             <div className="flex items-center gap-2 text-xs uppercase tracking-[0.2em] text-grey-mid">
               <AlertTriangle className="h-4 w-4 text-red-alert" />
               Alert level
             </div>
-            <div className="mt-2 font-mono text-3xl text-white">{region.alert_level ?? region.latest_bleaching_alert ?? 0}/4</div>
+            <div className="mt-2 font-mono text-3xl capitalize text-white">{formatAlertLevel(region.alert_level, region.latest_bleaching_alert)}</div>
           </div>
           <div className="rounded-[24px] border border-grey-dark/70 bg-black/20 p-4">
             <div className="flex items-center gap-2 text-xs uppercase tracking-[0.2em] text-grey-mid">
@@ -113,7 +138,12 @@ export default function RegionBrief({
       <StressSignalDashboard signals={regionSignals} regionName={region.name} />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <FundingIntelligence region={region} estimate={regionEstimate} charities={partnerCharities} />
+        <FundingIntelligence
+          region={region}
+          estimate={regionEstimate}
+          charities={partnerCharities}
+          roundId={roundId ?? brief.activeRound?.id}
+        />
         <BranchingPaths estimate={regionEstimate} region={region} />
       </div>
 

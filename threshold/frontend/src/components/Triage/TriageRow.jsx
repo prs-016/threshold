@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 
 export default function TriageRow({ region }) {
   const navigate = useNavigate();
+  const score = Number(region.current_score) || 0;
+  const gap = Number(region.funding_gap) || 0;
 
   const getThreatColor = (t) => {
     switch (t) {
@@ -36,27 +38,24 @@ export default function TriageRow({ region }) {
       </td>
       <td className="p-4 w-48">
         <div className="flex items-center justify-between mb-1">
-          <span className="text-xs font-mono">{region.current_score.toFixed(1)}/10</span>
+          <span className="text-xs font-mono">{score.toFixed(1)}/10</span>
         </div>
         <div className="w-full bg-grey-dark rounded-full h-1.5 overflow-hidden">
           <div 
-            className={`h-full ${getUrgencyColor(region.current_score)}`} 
-            style={{ width: `${(region.current_score / 10) * 100}%` }}
+            className={`h-full ${getUrgencyColor(score)}`} 
+            style={{ width: `${Math.min(100, (score / 10) * 100)}%` }}
           />
         </div>
       </td>
       <td className="p-4 text-right">
-        <div className="text-sm font-mono text-grey-light mb-1">
-          Total Gap
-        </div>
         <div className="text-red-alert font-mono text-sm">
-          ${(region.funding_gap / 1000000).toFixed(1)}M
+          ${(gap / 1000000).toFixed(1)}M
         </div>
       </td>
       <td className="p-4 text-center">
         <button 
           onClick={() => navigate(`/region/${region.id}`)}
-          className="text-teal-light opacity-0 group-hover:opacity-100 transition duration-300 font-bold uppercase text-xs tracking-wider"
+          className="text-teal-light opacity-0 group-hover:opacity-100 focus:opacity-100 transition duration-300 font-bold uppercase text-xs tracking-wider"
         >
           View Brief →
         </button>

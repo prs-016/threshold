@@ -1,15 +1,9 @@
 import React, { useMemo, useState } from "react";
 import useFundingRounds from "../../hooks/useFundingRounds";
-import DonationModal from "./DonationModal";
+import { formatMoney, isRoundOpen } from "../../utils/format";
+import DonateModal from "../Donate/DonateModal";
 import FundingRound from "./FundingRound";
 import ImpactRegistry from "./ImpactRegistry";
-
-function formatMoney(value) {
-  if (value >= 1000000) {
-    return `$${(value / 1000000).toFixed(1)}M`;
-  }
-  return `$${value}`;
-}
 
 export default function FundDashboard({
   rounds,
@@ -24,7 +18,7 @@ export default function FundDashboard({
   const ledger = transparency ?? state.transparency;
   const charities = state.charities;
   const [selectedRound, setSelectedRound] = useState(null);
-  const activeRounds = useMemo(() => roundList.filter((round) => round.status === "Open" || round.status === "active"), [roundList]);
+  const activeRounds = useMemo(() => roundList.filter(isRoundOpen), [roundList]);
 
   return (
     <div className="space-y-6">
@@ -54,7 +48,7 @@ export default function FundDashboard({
           </div>
           <div className="rounded-[24px] border border-grey-dark/70 bg-black/20 p-4">
             <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">Contract</div>
-            <div className="mt-2 text-sm text-white">{ledger.smart_contract_address}</div>
+            <div className="mt-2 break-all font-mono text-sm text-white">{ledger.smart_contract_address || "Not deployed"}</div>
           </div>
         </div>
       </section>
@@ -63,11 +57,21 @@ export default function FundDashboard({
         {activeRounds.map((round) => (
           <FundingRound key={round.id} round={round} onContribute={setSelectedRound} />
         ))}
+        {!state.loading && activeRounds.length === 0 && (
+          <div className="rounded-[28px] border border-grey-dark/80 bg-white/[0.03] p-6 text-sm text-grey-mid">
+            No funding rounds are open right now.
+          </div>
+        )}
       </section>
 
       <ImpactRegistry impact={impactList} transactions={txList} charities={charities} />
 
-      <DonationModal round={selectedRound} open={Boolean(selectedRound)} onClose={() => setSelectedRound(null)} />
+      <DonateModal
+        open={Boolean(selectedRound)}
+        roundId={selectedRound?.id}
+        regionName={selectedRound?.region_name}
+        onClose={() => setSelectedRound(null)}
+      />
     </div>
   );
 }

@@ -1,8 +1,8 @@
 # Configuration file for the Sphinx documentation builder.
 
 project = 'THRESHOLD'
-copyright = '2026, Code Blue'
-author = 'Code Blue'
+copyright = '2026, the THRESHOLD contributors'
+author = 'THRESHOLD contributors'
 
 extensions = [
     'sphinx.ext.autodoc',
@@ -11,7 +11,7 @@ extensions = [
 ]
 
 templates_path = ['_templates']
-exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
+exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store', 'history']
 
 html_theme = 'alabaster'
-html_static_path = ['_static']
+html_static_path = []

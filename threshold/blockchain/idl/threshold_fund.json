@@ -1,0 +1,807 @@
+{
+  "address": "Fg6PaFpoGXkYsidMpWxTWqkZUNkqYt6M8oR9P4K6qS11",
+  "metadata": {
+    "name": "threshold_fund",
+    "version": "0.2.0",
+    "spec": "0.1.0",
+    "description": "THRESHOLD climate funding rounds: contributions, milestone tranches and impact records on Solana"
+  },
+  "instructions": [
+    {
+      "name": "disburse_tranche",
+      "discriminator": [
+        153,
+        96,
+        150,
+        124,
+        59,
+        250,
+        47,
+        15
+      ],
+      "accounts": [
+        {
+          "name": "funding_round",
+          "writable": true
+        },
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "funding_round"
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "tranche_index",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "initialize_round",
+      "discriminator": [
+        43,
+        135,
+        19,
+        93,
+        14,
+        225,
+        131,
+        188
+      ],
+      "accounts": [
+        {
+          "name": "funding_round",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  111,
+                  117,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "authority"
+              },
+              {
+                "kind": "arg",
+                "path": "round_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "round_id",
+          "type": "u64"
+        },
+        {
+          "name": "region_id",
+          "type": "string"
+        },
+        {
+          "name": "target_amount",
+          "type": "u64"
+        },
+        {
+          "name": "deadline",
+          "type": "i64"
+        },
+        {
+          "name": "charity_wallets",
+          "type": {
+            "vec": "pubkey"
+          }
+        },
+        {
+          "name": "tranche_percentages",
+          "type": {
+            "array": [
+              "u8",
+              3
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "record_contribution",
+      "discriminator": [
+        121,
+        55,
+        143,
+        174,
+        85,
+        36,
+        104,
+        228
+      ],
+      "accounts": [
+        {
+          "name": "funding_round",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  111,
+                  117,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "authority"
+              },
+              {
+                "kind": "account",
+                "path": "funding_round.round_id",
+                "account": "FundingRound"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "funding_round"
+          ]
+        },
+        {
+          "name": "contribution",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  116,
+                  114,
+                  105,
+                  98,
+                  117,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "funding_round"
+              },
+              {
+                "kind": "arg",
+                "path": "contribution_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "contribution_id",
+          "type": "u64"
+        },
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "donor_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "record_impact",
+      "discriminator": [
+        108,
+        45,
+        184,
+        238,
+        125,
+        181,
+        251,
+        78
+      ],
+      "accounts": [
+        {
+          "name": "funding_round",
+          "writable": true
+        },
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "funding_round"
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "pre_score",
+          "type": "u8"
+        },
+        {
+          "name": "post_score",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "submit_progress_report",
+      "discriminator": [
+        49,
+        237,
+        216,
+        28,
+        164,
+        123,
+        198,
+        182
+      ],
+      "accounts": [
+        {
+          "name": "funding_round",
+          "writable": true
+        },
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "funding_round"
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "progress_report_hash",
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Contribution",
+      "discriminator": [
+        182,
+        187,
+        14,
+        111,
+        72,
+        167,
+        242,
+        212
+      ]
+    },
+    {
+      "name": "FundingRound",
+      "discriminator": [
+        137,
+        235,
+        160,
+        80,
+        252,
+        185,
+        180,
+        4
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "ContributionRecorded",
+      "discriminator": [
+        203,
+        113,
+        176,
+        23,
+        205,
+        17,
+        184,
+        101
+      ]
+    },
+    {
+      "name": "ImpactRecorded",
+      "discriminator": [
+        13,
+        247,
+        161,
+        206,
+        160,
+        46,
+        190,
+        211
+      ]
+    },
+    {
+      "name": "ProgressReportSubmitted",
+      "discriminator": [
+        39,
+        54,
+        124,
+        122,
+        139,
+        237,
+        117,
+        251
+      ]
+    },
+    {
+      "name": "RoundInitialized",
+      "discriminator": [
+        238,
+        116,
+        151,
+        217,
+        19,
+        157,
+        254,
+        83
+      ]
+    },
+    {
+      "name": "TrancheDisbursed",
+      "discriminator": [
+        69,
+        24,
+        20,
+        75,
+        90,
+        254,
+        72,
+        230
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "InvalidTranche",
+      "msg": "Invalid tranche index."
+    },
+    {
+      "code": 6001,
+      "name": "TrancheAlreadyReleased",
+      "msg": "Tranche already released."
+    },
+    {
+      "code": 6002,
+      "name": "MissingProgressReport",
+      "msg": "A progress report is required before this tranche can be released."
+    },
+    {
+      "code": 6003,
+      "name": "InvalidProgressReportHash",
+      "msg": "The progress report hash must be 1-64 ASCII letters or digits."
+    },
+    {
+      "code": 6004,
+      "name": "InvalidTrancheConfiguration",
+      "msg": "Tranche percentages must be three positive values that sum to 100."
+    },
+    {
+      "code": 6005,
+      "name": "InvalidAmount",
+      "msg": "The contribution amount must be greater than zero."
+    },
+    {
+      "code": 6006,
+      "name": "ArithmeticOverflow",
+      "msg": "Arithmetic overflow while updating balances."
+    },
+    {
+      "code": 6007,
+      "name": "RoundClosed",
+      "msg": "This round is already closed."
+    },
+    {
+      "code": 6008,
+      "name": "RegionIdTooLong",
+      "msg": "The region id exceeds the supported length."
+    },
+    {
+      "code": 6009,
+      "name": "TooManyCharities",
+      "msg": "Too many charity wallets were provided."
+    },
+    {
+      "code": 6010,
+      "name": "RegionIdEmpty",
+      "msg": "The region id must not be empty."
+    },
+    {
+      "code": 6011,
+      "name": "RegionIdInvalidChars",
+      "msg": "The region id may only contain letters, digits, '_' and '-'."
+    },
+    {
+      "code": 6012,
+      "name": "InvalidTargetAmount",
+      "msg": "The target amount must be greater than zero."
+    },
+    {
+      "code": 6013,
+      "name": "DeadlineInPast",
+      "msg": "The deadline must be in the future."
+    },
+    {
+      "code": 6014,
+      "name": "DeadlineTooFar",
+      "msg": "The deadline is too far in the future (max 366 days)."
+    },
+    {
+      "code": 6015,
+      "name": "NoCharities",
+      "msg": "At least one charity wallet is required."
+    },
+    {
+      "code": 6016,
+      "name": "DuplicateCharityWallet",
+      "msg": "Charity wallets must not repeat."
+    },
+    {
+      "code": 6017,
+      "name": "InvalidCharityWallet",
+      "msg": "The default public key is not a valid charity wallet."
+    },
+    {
+      "code": 6018,
+      "name": "RoundNotOpen",
+      "msg": "This round is not accepting contributions."
+    },
+    {
+      "code": 6019,
+      "name": "RoundExpired",
+      "msg": "The round's deadline has passed."
+    },
+    {
+      "code": 6020,
+      "name": "TrancheOutOfOrder",
+      "msg": "Tranches must be released in order."
+    },
+    {
+      "code": 6021,
+      "name": "RoundNotFunded",
+      "msg": "The round must be fully funded before the first tranche."
+    },
+    {
+      "code": 6022,
+      "name": "RoundNotDeploying",
+      "msg": "The round is not in the deploying stage."
+    },
+    {
+      "code": 6023,
+      "name": "ProgressReportAlreadySubmitted",
+      "msg": "A progress report was already filed for the latest tranche."
+    },
+    {
+      "code": 6024,
+      "name": "InvalidImpactScore",
+      "msg": "Impact scores must be between 0 and 100."
+    },
+    {
+      "code": 6025,
+      "name": "NoTrancheReleased",
+      "msg": "Impact can only be recorded after a tranche has been released."
+    }
+  ],
+  "types": [
+    {
+      "name": "Contribution",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "contribution_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "donor_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ContributionRecorded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "round",
+            "type": "pubkey"
+          },
+          {
+            "name": "contribution_id",
+            "type": "u64"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "raised_amount",
+            "type": "u64"
+          },
+          {
+            "name": "funded",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FundingRound",
+      "docs": [
+        "Field order is unchanged from v0.1 for the shared prefix; `progress_reports`",
+        "is appended at the end. Space is derived by `InitSpace`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "round_id",
+            "type": "u64"
+          },
+          {
+            "name": "region_id",
+            "type": "string"
+          },
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "target_amount",
+            "type": "u64"
+          },
+          {
+            "name": "raised_amount",
+            "type": "u64"
+          },
+          {
+            "name": "deadline",
+            "type": "i64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "RoundStatus"
+              }
+            }
+          },
+          {
+            "name": "charity_wallets",
+            "type": {
+              "vec": "pubkey"
+            }
+          },
+          {
+            "name": "tranche_percentages",
+            "type": {
+              "array": [
+                "u8",
+                3
+              ]
+            }
+          },
+          {
+            "name": "tranche_released",
+            "type": {
+              "array": [
+                "bool",
+                3
+              ]
+            }
+          },
+          {
+            "name": "progress_report_hash",
+            "type": {
+              "option": "string"
+            }
+          },
+          {
+            "name": "pre_score",
+            "type": {
+              "option": "u8"
+            }
+          },
+          {
+            "name": "post_score",
+            "type": {
+              "option": "u8"
+            }
+          },
+          {
+            "name": "progress_reports",
+            "docs": [
+              "Number of progress reports filed (one allowed per released tranche)."
+            ],
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ImpactRecorded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "round",
+            "type": "pubkey"
+          },
+          {
+            "name": "pre_score",
+            "type": "u8"
+          },
+          {
+            "name": "post_score",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProgressReportSubmitted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "round",
+            "type": "pubkey"
+          },
+          {
+            "name": "report_number",
+            "type": "u8"
+          },
+          {
+            "name": "progress_report_hash",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RoundInitialized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "round",
+            "type": "pubkey"
+          },
+          {
+            "name": "round_id",
+            "type": "u64"
+          },
+          {
+            "name": "region_id",
+            "type": "string"
+          },
+          {
+            "name": "target_amount",
+            "type": "u64"
+          },
+          {
+            "name": "deadline",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RoundStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Open"
+          },
+          {
+            "name": "Funded"
+          },
+          {
+            "name": "Deploying"
+          },
+          {
+            "name": "Closed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TrancheDisbursed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "round",
+            "type": "pubkey"
+          },
+          {
+            "name": "tranche_index",
+            "type": "u8"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "RoundStatus"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

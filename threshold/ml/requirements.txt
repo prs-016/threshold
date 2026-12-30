@@ -1,0 +1,4 @@
+# Optional ML extras. The API runs without these (heuristic scoring).
+# CPU-only wheels are smaller: pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.2,<3
+scikit-learn>=1.4,<2

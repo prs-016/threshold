@@ -1,13 +1,26 @@
+[toolchain]
+anchor_version = "0.31.1"
+package_manager = "npm"
+
 [features]
-seeds = false
+resolution = true
 skip-lint = false
+
+# Placeholder id. Run `anchor keys sync` once after the first `anchor build`
+# so these and declare_id! in lib.rs match target/deploy/threshold_fund-keypair.json.
+[programs.localnet]
+threshold_fund = "Fg6PaFpoGXkYsidMpWxTWqkZUNkqYt6M8oR9P4K6qS11"
 
 [programs.devnet]
 threshold_fund = "Fg6PaFpoGXkYsidMpWxTWqkZUNkqYt6M8oR9P4K6qS11"
 
 [provider]
-cluster = "devnet"
+# `anchor test` spins up a local validator; deploy to devnet with
+# `anchor deploy --provider.cluster devnet`.
+cluster = "localnet"
 wallet = "keypairs/threshold-devnet.json"
 
 [scripts]
-test = "echo \"No Anchor tests scaffolded yet\""
+# Rust unit tests for the program rules, then the node tests. Under
+# `anchor test` the localnet lifecycle test runs against the deployed program.
+test = "cargo test --quiet && node --test tests/*.test.js"

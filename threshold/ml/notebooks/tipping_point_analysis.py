@@ -10,12 +10,12 @@ def __():
     import numpy as np
     
     mo.md(
-        \"\"\"
+        """
         # THRESHOLD: Tipping Point Analysis
         This Marimo notebook explores the feature spaces that correlate highest with crossing ecological tipping points, utilizing our combined NOAA, Scripps CalCOFI, and Keeling datasets.
         
-        *Sponsor Integration*: This notebook can be converted and deployed to Databricks/SageMaker seamlessly.
-        \"\"\"
+        Synthetic data only; swap in region_features for real analysis.
+        """
     )
     return mo, pd, np
 

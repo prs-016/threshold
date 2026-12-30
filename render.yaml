@@ -1,0 +1,68 @@
+# Render Blueprint for the THRESHOLD backend (FastAPI in Docker, free plan).
+#
+# Render reads render.yaml from the repository root. In the Render dashboard:
+# New > Blueprint > pick this repo > Apply. Render then asks for each value
+# marked `sync: false` below; leave any of them empty to keep demo mode.
+#
+# Paths are given from the repo root (no rootDir) so they mean the same thing
+# whichever way Render resolves them. The build context is threshold/ because
+# the image needs both threshold/backend and threshold/ml.
+#
+# Free plan notes: the service sleeps after a period of no traffic and the
+# filesystem is not persistent, so the SQLite demo database is rebuilt and
+# re-seeded on each start. Check Render's current free-tier terms when you sign up.
+#
+# The frontend is deployed separately on Vercel (see README.md).
+
+services:
+  - type: web
+    name: threshold-api
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerContext: ./threshold
+    dockerfilePath: ./threshold/backend/Dockerfile
+    healthCheckPath: /health
+    # Only redeploy when backend-relevant files change.
+    buildFilter:
+      paths:
+        - threshold/backend/**
+        - threshold/ml/models/**
+        - threshold/ml/saved_models/**
+        - threshold/.dockerignore
+        - render.yaml
+    envVars:
+      - key: DEMO_MODE
+        value: "true"
+      - key: SOLANA_RPC_URL
+        value: https://api.devnet.solana.com
+      # Comma-separated list of browser origins allowed to call the API,
+      # e.g. https://threshold.vercel.app
+      - key: CORS_ORIGINS
+        sync: false
+      # Long random string required on admin and fund-write endpoints.
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      # Devnet signer keypair as a JSON byte array. Devnet only.
+      - key: SOLANA_KEYPAIR
+        sync: false
+
+  # Alternative to Vercel: host the frontend as a free Render static site.
+  # Uncomment, then set VITE_API_URL to the backend's onrender.com URL.
+  # - type: web
+  #   name: threshold-web
+  #   runtime: static
+  #   rootDir: threshold/frontend
+  #   buildCommand: npm ci && npm run build
+  #   staticPublishPath: dist
+  #   routes:
+  #     - type: rewrite
+  #       source: /*
+  #       destination: /index.html
+  #   envVars:
+  #     - key: VITE_API_URL
+  #       sync: false

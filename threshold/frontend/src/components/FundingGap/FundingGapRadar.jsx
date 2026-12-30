@@ -3,16 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowUpRight, Waves } from "lucide-react";
 
 import { useApiResource } from "../../hooks/useApiResource";
-
-function formatMoney(value) {
-  if (value >= 1000000) {
-    return `$${(value / 1000000).toFixed(1)}M`;
-  }
-  if (value >= 1000) {
-    return `$${(value / 1000).toFixed(0)}k`;
-  }
-  return `$${value}`;
-}
+import { formatMoney } from "../../utils/format";
 
 function getThreatColor(threat) {
   if (threat === "thermal") {
@@ -27,36 +18,46 @@ function getThreatColor(threat) {
   return "#BDC3C7";
 }
 
-function normalizeRow(row) {
+export function normalizeRow(row) {
   return {
     ...row,
     region_id: row.region_id ?? row.id,
-    threshold_score: row.threshold_score ?? row.threshold_proximity_score ?? row.current_score ?? 0,
+    threshold_score: Number(row.threshold_score ?? row.threshold_proximity_score ?? row.current_score ?? 0),
+    funding_gap: Number(row.funding_gap ?? 0),
     coverage_ratio:
       row.coverage_ratio ??
       ((row.committed_funding_usd || 0) / Math.max((row.committed_funding_usd || 0) + (row.funding_gap || 0), 1)),
   };
 }
 
+/**
+ * Pass `data` (an array, possibly empty while loading) to reuse rows the parent
+ * already fetched. Leave it undefined and the radar fetches /funding/gap itself.
+ */
 export default function FundingGapRadar({
   data,
+  loading = false,
+  source,
   onSelectRegion,
   className = "",
   interactive = true,
 }) {
   const navigate = useNavigate();
   const [hoveredId, setHoveredId] = useState(null);
+  const injected = data !== undefined;
   const state = useApiResource({
-    endpoint: data ? null : "/api/v1/funding/gap",
-    enabled: !data,
+    endpoint: injected ? null : "/api/v1/funding/gap",
+    enabled: !injected,
     transform: (rows) => rows.map(normalizeRow),
   });
+  const isLoading = injected ? loading : state.loading;
+  const modeLabel = injected ? source ?? "Live API" : state.isFallback ? "Fallback" : "Live API";
 
   const points = useMemo(() => (data ?? state.data ?? []).map(normalizeRow), [data, state.data]);
   const width = 880;
   const height = 580;
   const padding = 80;
-  const maxGap = Math.max(...points.map((item) => item.funding_gap), 12000000);
+  const maxGap = Math.max(...points.map((item) => item.funding_gap || 0), 12000000);
   const hovered = points.find((item) => item.region_id === hoveredId) ?? points[0];
 
   function xScale(value) {
@@ -92,12 +93,13 @@ export default function FundingGapRadar({
           </div>
           <h3 className="text-2xl font-semibold text-white">Severity vs funding coverage</h3>
           <p className="mt-1 max-w-2xl text-sm text-grey-mid">
-            Bottom-right regions combine high threshold proximity with weak coverage. Arabian Sea and Mekong should sit visibly exposed.
+            Top-right regions combine high threshold proximity with a large unfunded gap. Those are the places where money is
+            missing most.
           </p>
         </div>
         <div className="rounded-2xl border border-grey-dark bg-black/20 px-4 py-3 text-right">
           <div className="text-xs uppercase tracking-[0.25em] text-grey-mid">Data Mode</div>
-          <div className="mt-1 text-sm font-mono text-teal-light">{data ? "Injected" : state.isFallback ? "Fallback" : "Live API"}</div>
+          <div className="mt-1 text-sm font-mono text-teal-light">{isLoading ? "Loading…" : modeLabel}</div>
         </div>
       </div>
 
@@ -111,7 +113,16 @@ export default function FundingGapRadar({
               </linearGradient>
             </defs>
 
-            <rect x={width / 2} y={height / 2} width={width / 2 - padding} height={height / 2 - padding} fill="url(#dangerZone)" rx="24" />
+            {/* Danger zone: score above 5 (right) and gap above half the max (top). */}
+            <rect
+              data-testid="danger-zone"
+              x={xScale(5)}
+              y={yScale(maxGap)}
+              width={xScale(10) - xScale(5)}
+              height={yScale(maxGap * 0.5) - yScale(maxGap)}
+              fill="url(#dangerZone)"
+              rx="24"
+            />
 
             {[0, 2, 4, 6, 8, 10].map((tick) => (
               <g key={`x-${tick}`}>
@@ -130,13 +141,19 @@ export default function FundingGapRadar({
             <line x1={xScale(5)} y1={padding / 2} x2={xScale(5)} y2={height - padding} stroke="rgba(255,255,255,0.16)" strokeDasharray="8 10" />
             <line x1={padding} y1={yScale(maxGap * 0.5)} x2={width - padding / 2} y2={yScale(maxGap * 0.5)} stroke="rgba(255,255,255,0.16)" strokeDasharray="8 10" />
 
-            <text x={padding} y={padding / 2 - 10} fill="#BDC3C7" fontSize="12" letterSpacing="3">OVERFUNDED</text>
-            <text x={width - 210} y={padding / 2 - 10} fill="#14BDAC" fontSize="12" letterSpacing="3">WELL-SERVED</text>
+            <text x={padding} y={padding / 2 - 10} fill="#BDC3C7" fontSize="12" letterSpacing="3">GAP, LOWER RISK</text>
+            <text x={width - 190} y={padding / 2 - 10} fill="#C0392B" fontSize="12" letterSpacing="3">DANGER ZONE</text>
             <text x={padding} y={height - 48} fill="#0D7377" fontSize="12" letterSpacing="3">STABLE / MONITOR</text>
-            <text x={width - 180} y={height - 48} fill="#C0392B" fontSize="12" letterSpacing="3">DANGER ZONE</text>
+            <text x={width - 190} y={height - 48} fill="#14BDAC" fontSize="12" letterSpacing="3">WELL-SERVED</text>
 
             <text x={width / 2} y={height - 8} fill="#F4F6F8" fontSize="14" textAnchor="middle">Threshold Proximity Score</text>
             <text x={-height / 2} y={18} fill="#F4F6F8" fontSize="14" textAnchor="middle" transform="rotate(-90)">Funding Gap</text>
+
+            {points.length === 0 && (
+              <text x={width / 2} y={height / 2} fill="#BDC3C7" fontSize="16" textAnchor="middle">
+                {isLoading ? "Loading regions…" : "No funding-gap data yet"}
+              </text>
+            )}
 
             {points.map((point) => (
               <g
@@ -181,7 +198,7 @@ export default function FundingGapRadar({
             <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
               <div className="rounded-2xl border border-white/10 bg-black/15 p-3">
                 <div className="text-grey-mid">Severity</div>
-                <div className="mt-1 font-mono text-2xl text-white">{hovered?.threshold_score?.toFixed(1)}</div>
+                <div className="mt-1 font-mono text-2xl text-white">{hovered ? hovered.threshold_score.toFixed(1) : "—"}</div>
               </div>
               <div className="rounded-2xl border border-white/10 bg-black/15 p-3">
                 <div className="text-grey-mid">Coverage</div>
@@ -191,7 +208,8 @@ export default function FundingGapRadar({
             <p className="mt-4 text-sm text-grey-light/90">{hovered?.primary_driver}</p>
             <button
               type="button"
-              onClick={() => handleSelect(hovered?.region_id)}
+              onClick={() => hovered && handleSelect(hovered.region_id)}
+              disabled={!hovered}
               className="mt-4 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-sm text-white transition hover:bg-white/10"
             >
               Open region brief

@@ -1,20 +1,32 @@
+import { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import Navbar from "./components/shared/Navbar";
 import TourNarrator from "./components/Tour/TourNarrator";
-import CounterfactualPage from "./pages/CounterfactualPage";
-import FundPage from "./pages/FundPage";
-import FundingGapPage from "./pages/FundingGapPage";
-import Home from "./pages/Home";
-import RegionPage from "./pages/RegionPage";
-import TriagePage from "./pages/TriagePage";
 
-function App() {
+// Route-level code splitting: globe.gl/three.js only load with the Home page.
+const Home = lazy(() => import("./pages/Home"));
+const TriagePage = lazy(() => import("./pages/TriagePage"));
+const RegionPage = lazy(() => import("./pages/RegionPage"));
+const CounterfactualPage = lazy(() => import("./pages/CounterfactualPage"));
+const FundingGapPage = lazy(() => import("./pages/FundingGapPage"));
+const FundPage = lazy(() => import("./pages/FundPage"));
+
+function PageFallback() {
   return (
-    <BrowserRouter>
-      <div className="flex min-h-screen flex-col bg-navy text-white">
-        <Navbar />
-        <main className="flex flex-1 flex-col pt-16">
+    <div className="flex min-h-[60vh] items-center justify-center" role="status">
+      <div className="h-10 w-10 animate-spin rounded-full border-4 border-teal/30 border-t-teal-light" />
+      <span className="sr-only">Loading…</span>
+    </div>
+  );
+}
+
+export function AppRoutes() {
+  return (
+    <div className="flex min-h-screen flex-col bg-navy text-white">
+      <Navbar />
+      <main className="flex flex-1 flex-col pt-16">
+        <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/triage" element={<TriagePage />} />
@@ -24,9 +36,17 @@ function App() {
             <Route path="/fund" element={<FundPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </main>
-        <TourNarrator />
-      </div>
+        </Suspense>
+      </main>
+      <TourNarrator />
+    </div>
+  );
+}
+
+function App() {
+  return (
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <AppRoutes />
     </BrowserRouter>
   );
 }

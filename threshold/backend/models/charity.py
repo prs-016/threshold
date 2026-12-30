@@ -5,12 +5,15 @@ from pydantic import BaseModel
 
 
 class CharitySummary(BaseModel):
-    ein: str
+    ein: Optional[str] = None
     name: str
-    overall_score: float
+    overall_score: Optional[float] = None
     region_id: Optional[str] = None
     focus: Optional[str] = None
     url: Optional[str] = None
+    source: str = "registry"
+    verified: bool = False
+    score_source: Optional[str] = None
 
 class CharityDetail(CharitySummary):
     financial_score: Optional[float] = None
