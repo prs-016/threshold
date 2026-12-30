@@ -71,6 +71,8 @@ export const api = {
   getTransactions: () => request("/api/v1/fund/transactions"),
   getTransparency: () => request("/api/v1/fund/transparency"),
   getLedger: () => request("/api/v1/fund/ledger"),
+  getImpactRounds: () => request("/api/v1/impact/rounds"),
+  getImpactRound: (id) => request(`/api/v1/impact/rounds/${encodeURIComponent(id)}`),
   // Same payload as GET /health, but under /api/v1 so a same-origin proxy routes it.
   getHealth: () => request("/api/v1/health"),
   getDataSources: () => request("/api/v1/admin/data-sources"),

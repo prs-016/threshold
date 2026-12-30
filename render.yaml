@@ -63,6 +63,8 @@ services:
         sync: false
       - key: CHARITY_WALLETS
         sync: false
+      - key: SOLANA_AUTHORITY_PUBKEY
+        sync: false
       - key: TRUST_PROXY
         value: "1"
       - key: CONTRIBUTE_RATE_LIMIT
