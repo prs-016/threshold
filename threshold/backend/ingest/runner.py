@@ -237,12 +237,20 @@ def store_all(engine: Engine, data: Collected, source_prefix: str = "") -> dict:
     return summary
 
 
-def _evaluate_alerts(engine: Engine) -> dict:
-    """Threshold-crossing alerts after the rescore (services/alerts.py). Never raises."""
+_alerts_lock = threading.Lock()
+
+
+def evaluate_alerts_safely(engine: Engine) -> dict:
+    """Threshold-crossing alerts after a rescore (services/alerts.py). Never raises.
+
+    Called at the end of every ingestion run and by POST /admin/score-update.
+    Runs one at a time, so an ingestion and a manual rescore that finish together
+    cannot both see the same crossing and alert twice."""
     try:
         from services.alerts import evaluate_alerts
 
-        return evaluate_alerts(engine)
+        with _alerts_lock:
+            return evaluate_alerts(engine)
     except Exception as exc:
         logger.error("Alert evaluation failed: %s", exc)
         return {"error": type(exc).__name__}
@@ -279,7 +287,7 @@ def run_ingestion(
         from score_pipeline import run_score_update
 
         score = run_score_update(engine)
-        alerts = _evaluate_alerts(engine)
+        alerts = evaluate_alerts_safely(engine)
         measured = sum(summary.get(s, {}).get("rows", 0) for s in (crw.SOURCE, open_meteo.SOURCE, chlorophyll.SOURCE, calcofi.SOURCE))
         if measured > 0:
             set_app_meta(engine, "last_data_refresh", data.fetched_at)

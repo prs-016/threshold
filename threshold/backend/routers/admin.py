@@ -19,6 +19,18 @@ admin_only = [Depends(require_admin)]
 _score_update_running = False
 
 
+def _rescore_and_alert() -> dict:
+    """Rescore every region, then run the threshold-alert evaluator (as ingestion does).
+
+    The evaluator never raises; its summary is returned under "alerts"."""
+    from ingest.runner import evaluate_alerts_safely
+    from score_pipeline import run_score_update
+
+    result = run_score_update(engine)
+    alerts = evaluate_alerts_safely(engine)
+    return {**result, "alerts": alerts} if isinstance(result, dict) else {"score_update": result, "alerts": alerts}
+
+
 class RefreshResponse(BaseModel):
     status: str
     message: str
@@ -166,8 +178,8 @@ def trigger_data_refresh_sync(background_tasks: BackgroundTasks) -> RefreshRespo
 def trigger_score_update(background_tasks: BackgroundTasks) -> RefreshResponse:
     """
     Recompute threshold_proximity_score for all region_features rows from the
-    stored measurements (IPCC/NOAA/EPA thresholds, missing inputs skipped).
-    Runs in the background.
+    stored measurements (IPCC/NOAA/EPA thresholds, missing inputs skipped),
+    then evaluate threshold-crossing alerts. Runs in the background.
     """
     global _score_update_running
     if _score_update_running:
@@ -176,8 +188,7 @@ def trigger_score_update(background_tasks: BackgroundTasks) -> RefreshResponse:
     def _run():
         global _score_update_running
         try:
-            from score_pipeline import run_score_update
-            run_score_update(engine)
+            _rescore_and_alert()
         except Exception as exc:
             logger.error("Score update failed: %s", exc)
         finally:
@@ -194,7 +205,8 @@ def trigger_score_update(background_tasks: BackgroundTasks) -> RefreshResponse:
 @router.post("/score-update/sync", response_model=RefreshResponse, tags=["admin"], dependencies=admin_only)
 def trigger_score_update_sync() -> RefreshResponse:
     """
-    Synchronous version — waits for completion and returns the result.
+    Synchronous version: waits for the rescore and the alert evaluation and
+    returns both (alert summary under result["alerts"]).
     """
     global _score_update_running
     if _score_update_running:
@@ -202,8 +214,7 @@ def trigger_score_update_sync() -> RefreshResponse:
 
     _score_update_running = True
     try:
-        from score_pipeline import run_score_update
-        result = run_score_update(engine)
+        result = _rescore_and_alert()
         return RefreshResponse(
             status="ok",
             message="Score update complete.",

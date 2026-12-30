@@ -37,6 +37,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
+from urllib.parse import urlsplit
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -217,12 +218,17 @@ def explorer_address_url(address: Optional[str]) -> Optional[str]:
 
 
 def network_label() -> str:
-    url = (settings.solana_rpc_url or "").lower()
-    if "devnet" in url or not url:
+    """A display label for the configured RPC (never the URL, which can carry an API key)."""
+    url = settings.solana_rpc_url or ""
+    if not url:
         return "solana-devnet"
-    if "localhost" in url or "127.0.0.1" in url:
-        return "solana-localnet"
-    return "solana-custom-rpc"
+    if not sol.rpc_is_devnet_or_local(url):
+        return "solana-custom-rpc"
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        host = ""
+    return "solana-devnet" if "devnet" in host else "solana-localnet"
 
 
 # ───────────────────────────────────────────────────────────── DB helpers

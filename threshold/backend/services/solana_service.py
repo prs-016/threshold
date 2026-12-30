@@ -33,6 +33,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -139,10 +140,20 @@ def _run_sync(factory):
         return pool.submit(lambda: asyncio.run(factory())).result()
 
 
+_LOCAL_RPC_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
 def rpc_is_devnet_or_local(url: Optional[str]) -> bool:
-    """Only devnet or a local validator may receive writes; never mainnet (real SOL)."""
-    u = (url or "https://api.devnet.solana.com").lower()
-    return "devnet" in u or "localhost" in u or "127.0.0.1" in u
+    """Only devnet or a local validator may receive writes; never mainnet (real SOL).
+
+    Judged on the URL's host alone: "devnet" in a query string or path (for
+    example ``https://mainnet.example.com/?tag=devnet``) does not count.
+    """
+    try:
+        host = (urlsplit(url or "https://api.devnet.solana.com").hostname or "").lower()
+    except ValueError:
+        return False
+    return "devnet" in host or host in _LOCAL_RPC_HOSTS
 
 
 def _explorer_cluster() -> str:

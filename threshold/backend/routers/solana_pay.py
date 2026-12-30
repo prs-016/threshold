@@ -104,7 +104,9 @@ def resolve_recipient() -> str:
 
 
 def _network() -> str:
-    return "devnet" if "devnet" in (settings.solana_rpc_url or "devnet").lower() else "localnet"
+    from services.impact_service import network_label
+
+    return "devnet" if network_label() == "solana-devnet" else "localnet"
 
 
 def _expire_stale(db: Session) -> None:

@@ -7,11 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from config import settings
 from database import get_db
 from models.funding import FundingRoundCreateRequest
 from models.transaction import DisbursementResponse, FundTransaction, LedgerRecord, TransparencyLedger
 from security import require_admin
+from services.impact_service import network_label as impact_network_label
 from services.solana_service import (
     MEMO_PROGRAM_ADDRESS,
     STATUS_ON_CHAIN,
@@ -230,7 +230,8 @@ def get_transparency_ledger(db: Session = Depends(get_db)) -> TransparencyLedger
         smart_contract_address=str(solana_service.program_id) if solana_service.program_id else None,
         ledger_mode=solana_service.ledger_mode,
         memo_program=MEMO_PROGRAM_ADDRESS if solana_service.ledger_mode == "memo" else None,
-        network="solana-devnet" if "devnet" in settings.solana_rpc_url else settings.solana_rpc_url,
+        # A label only: the RPC URL itself can carry a provider API key.
+        network=impact_network_label(),
         signer=solana_service.pubkey if solana_service.is_ready else None,
         recent_transactions=[FundTransaction(**dict(row._mapping)) for row in recent_rows],
     )

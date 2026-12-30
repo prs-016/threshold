@@ -103,6 +103,7 @@ def smtp(monkeypatch):
     monkeypatch.setattr(settings, "smtp_user", "mailer")
     monkeypatch.setattr(settings, "smtp_password", "pw")
     monkeypatch.setattr(settings, "alerts_from_email", "alerts@example.com")
+    monkeypatch.setattr(settings, "alerts_public_api_url", "https://api.example.org")
     monkeypatch.setattr(svc, "make_smtp", lambda: FakeSMTP())
     return FakeSMTP.sent
 
@@ -381,6 +382,22 @@ def test_ingestion_runner_calls_alert_evaluation(client, monkeypatch):
     assert result["alerts"]["send_enabled"] is False
 
 
+def test_admin_score_update_runs_alert_evaluation(client, admin_token, monkeypatch):
+    import services.alerts as alerts_svc
+
+    calls = []
+    real = alerts_svc.evaluate_alerts
+    monkeypatch.setattr(alerts_svc, "evaluate_alerts", lambda eng, **kw: calls.append(eng) or real(eng, **kw))
+    r = client.post("/api/v1/admin/score-update/sync", headers={"X-Admin-Token": admin_token})
+    assert r.status_code == 200, r.text
+    assert r.json()["result"]["alerts"]["send_enabled"] is False
+    assert len(calls) == 1
+    # The background variant runs the evaluator too (TestClient runs background tasks inline).
+    r = client.post("/api/v1/admin/score-update", headers={"X-Admin-Token": admin_token})
+    assert r.status_code == 200
+    assert len(calls) == 2
+
+
 # ---------------------------------------------------------------------------
 # API
 # ---------------------------------------------------------------------------
@@ -511,3 +528,11 @@ def test_admin_activate_webhook(api, admin_token, monkeypatch, webhook_sink):
     r = api.post(f"/api/v1/alerts/{sid}/activate", headers=hdr)
     assert r.status_code == 200 and r.json()["status"] == "active"
     assert len(webhook_sink.requests) == 1
+
+
+def test_email_alerts_need_a_configured_link_base(api, monkeypatch):
+    """Confirmation links must not be built from the caller's Host header."""
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "alerts_from_email", "alerts@example.com")
+    monkeypatch.setattr(settings, "alerts_public_api_url", "")
+    assert svc.email_configured() is False

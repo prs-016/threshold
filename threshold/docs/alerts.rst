@@ -8,7 +8,10 @@ threshold score (default 7.0, the start of the "critical" alert level).
 
 Code: ``backend/routers/alerts.py`` (API) and ``backend/services/alerts.py``
 (validation, crossing detection, delivery). Evaluation runs at the end of every
-ingestion run (``backend/ingest/runner.py``, after the rescore).
+ingestion run (``backend/ingest/runner.py``, after the rescore) and after an
+admin rescore (``POST /api/v1/admin/score-update`` and ``/score-update/sync``).
+Only one evaluation runs at a time, so two rescores that finish together do not
+alert twice.
 
 When an alert fires
 -------------------
@@ -106,5 +109,9 @@ Known limits
 - On a host without a persistent disk (Render's free plan), SQLite
   subscriptions are lost on restart. Point ``DATABASE_URL`` at a persistent
   database to keep them.
-- ``POST /admin/score-update`` rescoring does not run the evaluator; only
-  ingestion runs do.
+- Email alerts stay off until ``ALERTS_PUBLIC_API_URL`` is set (for example
+  ``https://threshold-api.onrender.com``), because confirmation links must not be
+  built from the request's ``Host`` header, which a caller controls. Webhook
+  unsubscribe links fall back to the request URL when it is unset.
+- The evaluator is per process: with several API workers sharing one database,
+  two workers that rescore at the same moment could each alert once.

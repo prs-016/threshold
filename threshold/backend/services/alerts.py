@@ -73,7 +73,9 @@ def make_smtp() -> smtplib.SMTP:
 # Configuration helpers
 # ---------------------------------------------------------------------------
 def email_configured() -> bool:
-    return bool(settings.smtp_host and settings.alerts_from_email)
+    # Links in confirmation emails must come from configuration, never from the
+    # request's Host header, which a caller controls.
+    return bool(settings.smtp_host and settings.alerts_from_email and settings.alerts_public_api_url)
 
 
 def webhook_sending_ready() -> bool:

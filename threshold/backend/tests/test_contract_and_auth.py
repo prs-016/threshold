@@ -431,6 +431,11 @@ def test_solana_writes_refused_off_devnet(monkeypatch) -> None:
     assert rpc_is_devnet_or_local("https://api.devnet.solana.com")
     assert rpc_is_devnet_or_local("http://127.0.0.1:8899")
     assert not rpc_is_devnet_or_local("https://api.mainnet-beta.solana.com")
+    # "devnet" outside the host does not make a mainnet endpoint writable.
+    assert not rpc_is_devnet_or_local("https://mainnet.example-rpc.com/?tag=devnet")
+    assert not rpc_is_devnet_or_local("https://rpc.example.com/devnet")
+    assert not rpc_is_devnet_or_local("https://localhost.evil.example.com")
+    assert rpc_is_devnet_or_local("https://devnet.helius-rpc.com/?api-key=x")
     monkeypatch.setattr(solana_service, "keypair", Keypair())
     monkeypatch.setattr(solana_service, "signer_source", "env")
     monkeypatch.setattr(settings, "solana_rpc_url", "https://api.devnet.solana.com")

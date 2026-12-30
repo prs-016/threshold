@@ -102,7 +102,8 @@ Admin
 - ``GET /api/v1/admin/data-sources``: data source statistics.
 - ``GET /api/v1/admin/solana-status``: server signer status and devnet balance.
 - ``POST /api/v1/admin/refresh-data`` and ``POST /api/v1/admin/refresh-data/sync`` (**admin**).
-- ``POST /api/v1/admin/score-update`` and ``POST /api/v1/admin/score-update/sync`` (**admin**).
+- ``POST /api/v1/admin/score-update`` and ``POST /api/v1/admin/score-update/sync`` (**admin**):
+  rescore every region, then run the threshold-alert evaluator.
 
 Alerts
 ------

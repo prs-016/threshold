@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 
 class SolanaPayRequest(BaseModel):
-    amount_usd: float = Field(gt=0, examples=[25], description="Amount in devnet USDC (1 USDC is counted as 1 USD)")
+    amount_usd: float = Field(gt=0, le=100000, examples=[25], description="Amount in devnet USDC (1 USDC is counted as 1 USD)")
 
 
 class SolanaPayCreated(BaseModel):

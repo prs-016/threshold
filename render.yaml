@@ -78,6 +78,10 @@ services:
       # Frontend URL used for the region link in alerts, e.g. https://threshold.vercel.app
       - key: ALERTS_APP_URL
         sync: false
+      # This API's public https URL, used in alert verify/unsubscribe links,
+      # e.g. https://threshold-api.onrender.com (set it before enabling email alerts).
+      - key: ALERTS_PUBLIC_API_URL
+        sync: false
   # Alternative to Vercel: host the frontend as a free Render static site.
   # Uncomment, then set VITE_API_URL to the backend's onrender.com URL.
   # - type: web
