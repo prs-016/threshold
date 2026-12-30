@@ -1,11 +1,18 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models.region import RegionDetail, RegionScore, RegionSummary, RegionTrajectory, StressSignalPoint
+from models.region import (
+    RegionDetail,
+    RegionScore,
+    RegionSummary,
+    RegionTrajectory,
+    RegionWidgetSummary,
+    StressSignalPoint,
+)
 from services.ml_service import model_registry
 
 
@@ -200,3 +207,38 @@ def get_stress_signals(region_id: str, db: Session = Depends(get_db)) -> list[St
         )
         for row in rows
     ]
+
+
+SUMMARY_CACHE_CONTROL = "public, max-age=300"
+
+
+@router.get(
+    "/{region_id}/summary",
+    response_model=RegionWidgetSummary,
+    summary="Public widget summary: name, score, alert level, data coverage and data date (any origin, cached 5 min)",
+)
+def get_region_widget_summary(region_id: str, response: Response, db: Session = Depends(get_db)) -> RegionWidgetSummary:
+    """Read-only and public: the embeddable widget reads this from any site.
+
+    CORS for this one path is opened to every origin by
+    ``public_cors.PublicSummaryCORSMiddleware``; other routes keep CORS_ORIGINS.
+    Values stay null when the region has no measured data.
+    """
+    row = db.execute(
+        text(
+            "SELECT id, name, current_score, alert_level, data_coverage, data_as_of FROM regions WHERE id = :region_id"
+        ),
+        {"region_id": region_id},
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Region not found")
+    m = row._mapping
+    response.headers["Cache-Control"] = SUMMARY_CACHE_CONTROL
+    return RegionWidgetSummary(
+        id=m["id"],
+        name=m["name"],
+        threshold_proximity_score=m["current_score"],
+        alert_level=m["alert_level"],
+        data_coverage=m["data_coverage"],
+        data_as_of=m["data_as_of"],
+    )

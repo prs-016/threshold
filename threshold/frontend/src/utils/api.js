@@ -85,4 +85,7 @@ export const api = {
 
   getAlertsStatus: () => request("/api/v1/alerts/status"),
   subscribeAlerts: (payload) => post("/api/v1/alerts/subscribe", payload),
+
+  // Public widget fields (any origin, cached 5 min): id, name, score, alert, coverage, data date.
+  getRegionSummary: (id) => request(`/api/v1/regions/${encodeURIComponent(id)}/summary`),
 };

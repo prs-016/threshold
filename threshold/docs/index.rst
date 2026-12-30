@@ -19,3 +19,5 @@ model layer, and a Solana Anchor program plus devnet memo ledger.
    api
    blockchain
    alerts
+
+   embed

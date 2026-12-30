@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from config import settings, snapshot_path
 from database import SessionLocal, check_db_connection, compute_data_mode, engine, get_last_data_refresh, init_db
 from models.region import HealthResponse
+from public_cors import PublicSummaryCORSMiddleware
 from routers import admin, charities, counterfactual, fund, funding, news, regions, risk_assessment, tour, triage, tsunamis
 from routers import impact
 from services.ml_service import model_registry
@@ -92,6 +93,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Outermost: opens CORS to any origin for GET /api/v1/regions/{id}/summary only (embed widget).
+app.add_middleware(PublicSummaryCORSMiddleware)
 
 
 @app.get("/", include_in_schema=False)

@@ -6,6 +6,7 @@ import useRegionBrief from "../../hooks/useRegionBrief";
 
 import BranchingPaths from "./BranchingPaths";
 import DataProvenance from "./DataProvenance";
+import EmbedButton from "./EmbedButton";
 import ModelScore from "./ModelScore";
 import FundingIntelligence from "./FundingIntelligence";
 import NewsFeed from "./NewsFeed";
@@ -86,6 +87,8 @@ export default function RegionBrief({
             )}
             <DataProvenance region={region} className="mt-3" />
             <AlertSignup regionId={region.id ?? regionId} regionName={region.name} className="mt-4" />
+
+            <EmbedButton regionId={region.id ?? regionId} regionName={region.name} />
           </div>
           <div className="rounded-[24px] border border-white/10 bg-black/20 px-5 py-4 text-right">
             <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">{loading ? "Syncing" : brief.source}</div>

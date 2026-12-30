@@ -17,6 +17,10 @@ const DataSourcesPage = lazy(() => import("./pages/DataSourcesPage"));
 const ImpactPage = lazy(() => import("./pages/ImpactPage"));
 const ImpactRoundPage = lazy(() => import("./pages/ImpactRoundPage"));
 
+const ComparePage = lazy(() => import("./pages/ComparePage"));
+// Embeddable NGO widget: its own small chunk, rendered without the app chrome.
+const EmbedPage = lazy(() => import("./pages/EmbedPage"));
+
 function PageFallback() {
   return (
     <div className="flex min-h-[60vh] items-center justify-center" role="status">
@@ -44,6 +48,8 @@ export function AppRoutes() {
             <Route path="/sources" element={<DataSourcesPage />} />
             <Route path="/impact" element={<ImpactPage />} />
             <Route path="/impact/:roundId" element={<ImpactRoundPage />} />
+
+            <Route path="/compare" element={<ComparePage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
@@ -53,10 +59,27 @@ export function AppRoutes() {
   );
 }
 
+/** /embed/* renders bare (no navbar, banner or tour) so it can sit in an NGO's iframe. */
+export function TopLevelRoutes() {
+  return (
+    <Routes>
+      <Route
+        path="/embed/:regionId"
+        element={
+          <Suspense fallback={null}>
+            <EmbedPage />
+          </Suspense>
+        }
+      />
+      <Route path="*" element={<AppRoutes />} />
+    </Routes>
+  );
+}
+
 function App() {
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <AppRoutes />
+      <TopLevelRoutes />
     </BrowserRouter>
   );
 }
