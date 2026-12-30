@@ -282,8 +282,9 @@ SQLite are lost on restart; use a persistent `DATABASE_URL` to keep them. More:
 
 ## Credits
 
-THRESHOLD started at DataHacks 2026. Original hackathon team: Prakhar Shah,
-Divyansh Kanodia, Jake Wanderer and Rocio Saez.
+- **Prakhar Shah**: project lead and maintainer.
+- **Contributors** (original DataHacks 2026 hackathon team): Divyansh Kanodia,
+  Jake Wanderer and Rocio Saez.
 
 Built with support from the Solana Microgrant (MLH).
 
