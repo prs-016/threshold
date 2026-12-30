@@ -79,6 +79,15 @@ services:
   #     - type: rewrite
   #       source: /*
   #       destination: /index.html
+  #   # Only the embed widget may be framed by other sites (see threshold/docs/embed.rst).
+  #   # CSP frame-ancestors overrides X-Frame-Options in browsers, so /embed/* stays frameable.
+  #   headers:
+  #     - path: /*
+  #       name: X-Frame-Options
+  #       value: SAMEORIGIN
+  #     - path: /embed/*
+  #       name: Content-Security-Policy
+  #       value: frame-ancestors *
   #   envVars:
   #     - key: VITE_API_URL
   #       sync: false

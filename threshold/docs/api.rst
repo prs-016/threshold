@@ -19,6 +19,13 @@ Regions
 - ``GET /api/v1/regions/{region_id}/stress-signals``: the signals behind a score.
 - ``/api/v1/regions/{region_id}/score``: score breakdown / rescore for one region
   (rescoring is **admin**).
+- ``GET /api/v1/regions/{region_id}/summary``: **public** widget summary with
+  exactly ``id``, ``name``, ``threshold_proximity_score``, ``alert_level``,
+  ``data_coverage`` and ``data_as_of`` (values are ``null`` when not measured).
+  Sent with ``Cache-Control: public, max-age=300``. This is the only route that
+  allows cross-origin ``GET`` from any origin (``Access-Control-Allow-Origin: *``,
+  no credentials); every other route keeps the ``CORS_ORIGINS`` allow-list. See
+  :doc:`embed`.
 
 Triage and news
 ---------------

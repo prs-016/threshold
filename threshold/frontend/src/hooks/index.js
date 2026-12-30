@@ -5,3 +5,4 @@ export { default as useRegionBrief } from "./useRegionBrief";
 export { default as useTriageQueue } from "./useTriageQueue";
 export { default as useTsunamis } from "./useTsunamis";
 export { useRegion, useRegions, useRegionTrajectory } from "./useRegions";
+export { default as useRegionCompare } from "./useRegionCompare";

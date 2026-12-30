@@ -14,6 +14,9 @@ const FundingGapPage = lazy(() => import("./pages/FundingGapPage"));
 const FundPage = lazy(() => import("./pages/FundPage"));
 const LedgerPage = lazy(() => import("./pages/LedgerPage"));
 const DataSourcesPage = lazy(() => import("./pages/DataSourcesPage"));
+const ComparePage = lazy(() => import("./pages/ComparePage"));
+// Embeddable NGO widget: its own small chunk, rendered without the app chrome.
+const EmbedPage = lazy(() => import("./pages/EmbedPage"));
 
 function PageFallback() {
   return (
@@ -40,6 +43,7 @@ export function AppRoutes() {
             <Route path="/fund" element={<FundPage />} />
             <Route path="/ledger" element={<LedgerPage />} />
             <Route path="/sources" element={<DataSourcesPage />} />
+            <Route path="/compare" element={<ComparePage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
@@ -49,10 +53,27 @@ export function AppRoutes() {
   );
 }
 
+/** /embed/* renders bare (no navbar, banner or tour) so it can sit in an NGO's iframe. */
+export function TopLevelRoutes() {
+  return (
+    <Routes>
+      <Route
+        path="/embed/:regionId"
+        element={
+          <Suspense fallback={null}>
+            <EmbedPage />
+          </Suspense>
+        }
+      />
+      <Route path="*" element={<AppRoutes />} />
+    </Routes>
+  );
+}
+
 function App() {
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <AppRoutes />
+      <TopLevelRoutes />
     </BrowserRouter>
   );
 }

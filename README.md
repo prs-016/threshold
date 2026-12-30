@@ -34,6 +34,13 @@ Main views:
   prevention cost against past recovery cost.
 - **Fund**: open funding rounds, contributions and a public ledger with
   Solana Explorer links.
+- **Compare** (`/compare?regions=a,b,c`): two to four regions side by side
+  (score, alert level, data coverage, data date, days to threshold, funding
+  gap and latest readings), an overlaid score / SST anomaly / DHW chart in
+  colour-blind-safe colours, and a table view.
+- **Embeddable widget** (`/embed/<region>`): a small score card NGOs can put on
+  their own site with an `<iframe>`; the region brief's **Embed** button gives
+  the snippet. See [threshold/docs/embed.rst](threshold/docs/embed.rst).
 
 ## Solana integration
 

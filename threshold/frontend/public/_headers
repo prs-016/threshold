@@ -1,0 +1,48 @@
+# Framing rules for static hosts that read _headers (Netlify, Cloudflare Pages).
+# Only the embeddable widget (/embed/<region>) may be framed by other sites; the
+# rest of the app may only be framed by itself (clickjacking protection).
+#
+# - X-Frame-Options: SAMEORIGIN goes on every path (/*), unknown paths included.
+# - /embed/* adds "Content-Security-Policy: frame-ancestors *". Browsers that
+#   support CSP ignore X-Frame-Options when frame-ancestors is present, so the
+#   widget can be framed anywhere.
+# - The CSP "frame-ancestors 'self'" rule lists the app's own routes instead of
+#   /*: hosts differ in how they merge two rules that set the same header, and a
+#   merged "frame-ancestors 'self', frame-ancestors *" would block the widget.
+#   Add new top-level routes here when you add them to App.jsx.
+
+/*
+  X-Frame-Options: SAMEORIGIN
+
+/embed/*
+  Content-Security-Policy: frame-ancestors *
+
+/
+  Content-Security-Policy: frame-ancestors 'self'
+
+/index.html
+  Content-Security-Policy: frame-ancestors 'self'
+
+/triage
+  Content-Security-Policy: frame-ancestors 'self'
+
+/region/*
+  Content-Security-Policy: frame-ancestors 'self'
+
+/compare
+  Content-Security-Policy: frame-ancestors 'self'
+
+/counterfactual
+  Content-Security-Policy: frame-ancestors 'self'
+
+/funding-gap
+  Content-Security-Policy: frame-ancestors 'self'
+
+/fund
+  Content-Security-Policy: frame-ancestors 'self'
+
+/ledger
+  Content-Security-Policy: frame-ancestors 'self'
+
+/sources
+  Content-Security-Policy: frame-ancestors 'self'

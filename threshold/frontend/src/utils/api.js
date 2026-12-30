@@ -76,4 +76,6 @@ export const api = {
   getDataSources: () => request("/api/v1/admin/data-sources"),
   riskQuick: (lat, lon) => post("/api/v1/risk-assessment/quick", { lat, lon }),
   riskEnrich: (lat, lon) => post("/api/v1/risk-assessment/enrich", { lat, lon }),
+  // Public widget fields (any origin, cached 5 min): id, name, score, alert, coverage, data date.
+  getRegionSummary: (id) => request(`/api/v1/regions/${encodeURIComponent(id)}/summary`),
 };

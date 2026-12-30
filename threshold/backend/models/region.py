@@ -123,3 +123,14 @@ class RegionScore(BaseModel):
     data_coverage: float = Field(default=0.0, description="0-1 share of the score's weight backed by measured inputs")
     missing_inputs: list[str] = []
     components: list[ScoreComponent] = []
+
+
+class RegionWidgetSummary(BaseModel):
+    """Exactly the fields the embeddable widget shows. Public, read-only, cacheable."""
+
+    id: str
+    name: str
+    threshold_proximity_score: Optional[float] = Field(default=None, description="null when the region has no measured data")
+    alert_level: str = Field(description='critical | high | watch | normal | no_data')
+    data_coverage: Optional[float] = Field(default=None, description="0-1 share of the score backed by measured inputs")
+    data_as_of: OptionalDateStr = None
