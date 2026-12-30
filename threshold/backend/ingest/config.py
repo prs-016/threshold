@@ -72,6 +72,12 @@ GDELT_QUERIES: dict[str, str] = {
     "baltic_sea": '"Baltic Sea"',
 }
 
+# ── NOAA CoastWatch ERDDAP (chlorophyll) and CalCOFI (O2, nitrate) ─────────
+# Base URL, dataset ids and variable names live in config.Settings
+# (ERDDAP_* and CALCOFI_* env vars) because they are the parts most likely to
+# need a change after the live check. Chlorophyll uses the MARINE_POINTS
+# above (open water); CalCOFI uses the California Current box in REGION_META.
+
 # ── ProPublica Nonprofit Explorer API v2 ───────────────────────────────────
 # Documented at https://projects.propublica.org/nonprofits/api
 PROPUBLICA_ORG_URL = "https://projects.propublica.org/nonprofits/api/v2/organizations/{ein}.json"

@@ -17,8 +17,11 @@ Regions
 - ``GET /api/v1/regions/{region_id}``: region detail.
 - ``GET /api/v1/regions/{region_id}/trajectory``: score history and forecast.
 - ``GET /api/v1/regions/{region_id}/stress-signals``: the signals behind a score.
+  Each row also carries the raw ocean chemistry measured that day
+  (``chlorophyll_mg_m3``, ``o2_ml_l``, ``nitrate_umol_l``; null on other days).
 - ``/api/v1/regions/{region_id}/score``: score breakdown / rescore for one region
-  (rescoring is **admin**).
+  (rescoring is **admin**). ``inputs_as_of`` gives the measurement date of each
+  sparse input (dissolved O2, nitrate anomaly, chlorophyll anomaly) the score used.
 
 Triage and news
 ---------------

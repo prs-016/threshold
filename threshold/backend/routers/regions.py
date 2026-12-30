@@ -63,9 +63,9 @@ def get_all_regions(db: Session = Depends(get_db)) -> list[RegionSummary]:
 def get_bio_overlay(db: Session = Depends(get_db)):
     """One point per region at its centre with the latest stored readings.
 
-    Values are null where no source measures them (dissolved oxygen and
-    chlorophyll are not covered by the ingested sources). Regions with no
-    feature rows are left out.
+    Values are null where no source measures them on the region's latest
+    row (dissolved oxygen and chlorophyll are measured on cruise and
+    composite dates only). Regions with no feature rows are left out.
     """
     rows = db.execute(
         text("""
@@ -182,7 +182,7 @@ def get_stress_signals(region_id: str, db: Session = Depends(get_db)) -> list[St
                    co2_regional_ppm, nitrate_anomaly, threshold_proximity_score,
                    scientific_event_flag, active_situation_reports,
                    dhw_current, bleaching_alert_level, sst_c, hotspot, conflict_index,
-                   data_coverage, source
+                   data_coverage, source, chlorophyll_mg_m3, o2_ml_l, nitrate_umol_l
             FROM region_features
             WHERE region_id = :region_id
             ORDER BY date DESC

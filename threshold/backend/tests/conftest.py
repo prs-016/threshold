@@ -135,7 +135,43 @@ def fixture_handler(request):
         if ein in orgs:
             return httpx.Response(200, json=orgs[ein])
         return httpx.Response(404, json={"error": "not found"})
+    if host == "coastwatch.pfeg.noaa.gov":
+        # ERDDAP's answer for an empty query. Ocean-chemistry tests serve real
+        # fixture tables through ocean_fixture_handler instead.
+        return httpx.Response(404, text=ERDDAP_NO_RESULTS)
     raise AssertionError(f"unexpected outbound request in tests: {request.url}")
+
+
+ERDDAP_NO_RESULTS = (
+    'Error {\n    code=404;\n    message="Not Found: Your query produced no matching results. '
+    '(nRows = 0)";\n}\n'
+)
+
+
+def ocean_fixture_handler(request):
+    """fixture_handler plus ERDDAP tables: chlorophyll for the Great Barrier
+    Reef and California Current boxes, CalCOFI bottles for California."""
+    import httpx
+
+    if request.url.host == "coastwatch.pfeg.noaa.gov":
+        from urllib.parse import unquote
+
+        path, query = request.url.path, unquote(request.url.query.decode("ascii"))
+        if "/griddap/" in path:
+            if "(-18.45):1:(-17.95)" in query:
+                return httpx.Response(200, text=(FIXTURES / "erddap_chl_griddap.csv").read_text())
+            if "(33.75):1:(34.25)" in query:
+                return httpx.Response(200, text=(FIXTURES / "erddap_chl_griddap.csv").read_text())
+            return httpx.Response(404, text=ERDDAP_NO_RESULTS)
+        if "/tabledap/" in path:
+            return httpx.Response(200, text=(FIXTURES / "calcofi_bottle_tabledap.csv").read_text())
+    return fixture_handler(request)
+
+
+def ocean_fixture_http_client():
+    import httpx
+
+    return httpx.Client(transport=httpx.MockTransport(ocean_fixture_handler), headers={"User-Agent": "threshold-ingest/1.0"})
 
 
 def fixture_http_client():

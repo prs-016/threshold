@@ -88,6 +88,9 @@ class StressSignalPoint(BaseModel):
     conflict_index: Optional[float] = None
     data_coverage: Optional[float] = None
     source: Optional[str] = None
+    chlorophyll_mg_m3: Optional[float] = None
+    o2_ml_l: Optional[float] = None
+    nitrate_umol_l: Optional[float] = None
 
 
 class TriageItem(BaseModel):
@@ -122,4 +125,8 @@ class RegionScore(BaseModel):
     alert_level: str
     data_coverage: float = Field(default=0.0, description="0-1 share of the score's weight backed by measured inputs")
     missing_inputs: list[str] = []
+    inputs_as_of: dict[str, str] = Field(
+        default_factory=dict,
+        description="Date each sparse input (o2_current, nitrate_anomaly, chlorophyll_anomaly) was measured",
+    )
     components: list[ScoreComponent] = []

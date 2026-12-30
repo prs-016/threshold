@@ -198,11 +198,13 @@ def test_score_renormalises_over_available_components() -> None:
     assert full.coverage == 1.0 and full.score is not None
 
 
-def test_nutrient_needs_both_inputs_and_tone_proxy_mapping() -> None:
+def test_nutrient_uses_either_input_and_tone_proxy_mapping() -> None:
     from score_pipeline import component_scores, tone_to_conflict_index
 
-    assert "nutrient" not in component_scores(chlor_anomaly=1.0)
-    assert "nutrient" in component_scores(chlor_anomaly=1.0, nitrate_anomaly=0.0)
+    assert "nutrient" not in component_scores()
+    assert component_scores(chlor_anomaly=1.0)["nutrient"] == pytest.approx(1 / 3)
+    assert component_scores(nitrate_anomaly=-2.5)["nutrient"] == pytest.approx(1.0 / 3.0)
+    assert component_scores(chlor_anomaly=1.0, nitrate_anomaly=2.5)["nutrient"] == pytest.approx(2 / 3)
     assert tone_to_conflict_index(None) is None
     assert tone_to_conflict_index(0.0) == pytest.approx(0.3333, abs=1e-4)
     assert tone_to_conflict_index(-10.0) == 1.0 and tone_to_conflict_index(8.0) == 0.0

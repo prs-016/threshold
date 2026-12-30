@@ -362,7 +362,9 @@ class DemoModelRegistry:
         input is measured for the whole window; otherwise "heuristic"
         (score_pipeline.score_from_features over the inputs that exist).
         """
-        from score_pipeline import COMPONENT_LABELS, REGION_META, _alert_from_score, score_from_features
+        from score_pipeline import (
+            COMPONENT_LABELS, REGION_META, _alert_from_score, latest_sparse_values, score_from_features,
+        )
 
         if db.execute(text("SELECT 1 FROM regions WHERE id = :rid"), {"rid": region_id}).fetchone() is None:
             raise LookupError(region_id)
@@ -387,6 +389,13 @@ class DemoModelRegistry:
         latest = window[-1] if window else {col: None for col in THRESHOLD_NET_FEATURES}
         as_of = rows[0]._mapping["date"] if rows else None
         threat = REGION_META.get(region_id, {}).get("threat", "hypoxia")
+        # Sparse inputs (cruise O2/nitrate, satellite chlorophyll): the newest
+        # value within OCEAN_SPARSE_WINDOW_DAYS of the latest row, with its date.
+        inputs_as_of: Dict[str, str] = {}
+        for col, (value, when) in latest_sparse_values(db, region_id, as_of).items():
+            if latest.get(col) is None:
+                latest = {**latest, col: value}
+            inputs_as_of[col] = when
 
         method, note, score = "heuristic", None, None
         ready, why = self.threshold_net_ready(window)
@@ -413,8 +422,12 @@ class DemoModelRegistry:
         if score is not None:
             score = round(min(10.0, max(0.0, float(score))), 3)
 
-        def fmt(value, pattern):
-            return pattern.format(value) if value is not None else "no data"
+        def fmt(value, pattern, col=None):
+            if value is None:
+                return "no data"
+            text_ = pattern.format(value)
+            when = inputs_as_of.get(col) if col else None
+            return f"{text_} (as of {when})" if when and when != str(as_of)[:10] else text_
 
         inputs = {
             "sst_anomaly": "SST anomaly", "o2_current": "dissolved oxygen", "dhw_current": "degree heating weeks",
@@ -433,13 +446,15 @@ class DemoModelRegistry:
             "alert_level": _alert_from_score(score),
             "data_coverage": 1.0 if method == "threshold_net" else result.coverage,
             "missing_inputs": [label for col, label in inputs.items() if latest.get(col) is None],
+            "inputs_as_of": inputs_as_of,
             "components": [
                 {"key": "thermal", "label": COMPONENT_LABELS["sst"], "value": latest["sst_anomaly"], "detail": fmt(latest["sst_anomaly"], "{:+.2f} °C")},
-                {"key": "oxygen", "label": COMPONENT_LABELS["o2"], "value": latest["o2_current"], "detail": fmt(latest["o2_current"], "{:.2f} ml/L")},
+                {"key": "oxygen", "label": COMPONENT_LABELS["o2"], "value": latest["o2_current"], "detail": fmt(latest["o2_current"], "{:.2f} ml/L", "o2_current")},
                 {"key": "heat_stress", "label": COMPONENT_LABELS["dhw"], "value": latest["dhw_current"], "detail": fmt(latest["dhw_current"], "{:.1f} °C-weeks")},
                 {"key": "bleaching_alert", "label": COMPONENT_LABELS["alert"], "value": latest["bleaching_alert_level"], "detail": fmt(latest["bleaching_alert_level"], "level {:.0f}")},
                 {"key": "acidification", "label": COMPONENT_LABELS["co2"], "value": latest["co2_regional_ppm"], "detail": fmt(latest["co2_regional_ppm"], "{:.1f} ppm")},
-                {"key": "productivity", "label": "Chlorophyll anomaly", "value": latest["chlorophyll_anomaly"], "detail": fmt(latest["chlorophyll_anomaly"], "{:+.2f} mg/m³")},
+                {"key": "productivity", "label": "Chlorophyll anomaly", "value": latest["chlorophyll_anomaly"], "detail": fmt(latest["chlorophyll_anomaly"], "{:+.2f} mg/m³", "chlorophyll_anomaly")},
+                {"key": "nutrients", "label": "Nitrate anomaly", "value": latest["nitrate_anomaly"], "detail": fmt(latest["nitrate_anomaly"], "{:+.2f} µmol/L", "nitrate_anomaly")},
                 {"key": "pressure", "label": COMPONENT_LABELS["conflict"], "value": latest["conflict_index"], "detail": fmt(latest["conflict_index"], "{:.2f} (proxy)")},
             ],
         }

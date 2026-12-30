@@ -49,3 +49,20 @@ Blockchain
 - ``blockchain/programs/threshold_fund`` is an Anchor program that models
   funding rounds, contributions, progress reports, tranche releases and impact
   records. See :doc:`blockchain`.
+
+Ocean chemistry data
+--------------------
+
+- ``backend/ingest/chlorophyll.py`` reads satellite chlorophyll-a from a NOAA
+  CoastWatch ERDDAP griddap dataset (``ERDDAP_BASE_URL``,
+  ``ERDDAP_CHL_DATASET``) in a small box around each region's sea point,
+  averages each composite and computes the anomaly against the region's own
+  mean for the same calendar month in other years (at least three).
+- ``backend/ingest/calcofi.py`` reads CalCOFI bottle data (ERDDAP tabledap,
+  ``CALCOFI_DATASET``) for the California Current: dissolved oxygen (ml/L) and
+  nitrate (µmol/L) in the 0-50 m band, averaged per cruise, with a nitrate
+  anomaly against the same quarter in other years.
+- Both are stored on their measurement date only. Scoring uses the most
+  recent value no older than ``OCEAN_SPARSE_WINDOW_DAYS`` (120) and names its
+  date. Dataset ids and variable names need a live check with
+  ``scripts/check_sources.py``.
