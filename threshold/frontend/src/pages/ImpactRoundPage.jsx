@@ -8,6 +8,7 @@ import {
   SourceBadge,
   TrancheTimeline,
 } from "../components/Impact/ImpactParts";
+import TriggerPanel from "../components/Impact/TriggerPanel";
 import useImpact from "../hooks/useImpact";
 import useMatchingPools from "../hooks/useMatchingPools";
 import MatchingPoolStrip from "../components/Matching/MatchingPoolStrip";
@@ -117,6 +118,7 @@ export default function ImpactRoundPage() {
           <Section title="Tranches">
             <TrancheTimeline tranches={round.tranches} />
           </Section>
+          <TriggerPanel roundId={round.round_id || roundId} />
           <div className="grid gap-5 md:grid-cols-2">
             <Section title={`Progress reports (${round.progress_reports?.count ?? 0})`}>
               <ProgressReportList reports={round.progress_reports} />

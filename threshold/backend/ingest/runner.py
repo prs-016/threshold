@@ -323,6 +323,9 @@ def run_ingestion(
 
         score = run_score_update(engine)
         alerts = evaluate_alerts_safely(engine)
+        from services.oracle import run_oracle_safely
+
+        triggers = run_oracle_safely(engine)  # parametric payouts read the fresh data
         measured = sum(summary.get(s, {}).get("rows", 0) for s in (crw.SOURCE, open_meteo.SOURCE, chlorophyll.SOURCE, calcofi.SOURCE))
         if measured > 0:
             set_app_meta(engine, "last_data_refresh", data.fetched_at)
@@ -335,6 +338,8 @@ def run_ingestion(
             "score_update": score,
             "alerts": alerts,
             "attestation": attestation,
+
+            "triggers": triggers,
         }
     finally:
         _lock.release()

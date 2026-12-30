@@ -223,6 +223,8 @@ The full list, with comments, is in
 | `INGEST_BACKTEST_HISTORY` | backend | `1` also stores each Coral Reef Watch station's full daily history (back to 1985) for the Backtest page. Default off |
 | `NGO_SESSION_SECRET` | backend | HMAC key for NGO dashboard session tokens. Empty = a random key per process (sessions end on restart) |
 
+| `ORACLE_KEYPAIR` | backend | Devnet signer that releases automatic payouts. Empty = crossings are only recorded as "would release" |
+
 Never commit a real `.env`. `VITE_*` values end up in the browser, so they must
 never hold secrets.
 
@@ -554,6 +556,35 @@ Only public organisation details are stored, plus the optional contact email.
 Env vars: `NGO_SESSION_SECRET`, `NGO_SESSION_TTL_MINUTES`,
 `NGO_NONCE_RATE_LIMIT`, `NGO_REGISTER_RATE_LIMIT`. More:
 [threshold/docs/ngos.rst](threshold/docs/ngos.rst).
+
+## Automatic payouts (parametric triggers)
+
+A funding round can carry a trigger such as "pay $2,500 of devnet USDC to
+this NGO's wallet if degree heating weeks reach 8". The tranche waits in an
+escrow on Solana devnet, owned by the trigger's account on the
+`threshold_fund` program. After every ingestion run the backend's oracle reads
+the latest stored value of the trigger's metric for the round's region (DHW,
+THRESHOLD score, SST anomaly or bleaching alert level; real ingested data
+only) and records a check. When the value is at or above the threshold it
+signs `release_on_trigger` with the value, its date and a SHA-256 of the
+reading; the program checks the value, that the tranche was never paid and
+that the escrow holds enough, then moves the USDC to the NGO in the same
+transaction.
+
+- Sending happens only when `SOLANA_RPC_URL` is a devnet host and
+  `ORACLE_KEYPAIR` is set. Otherwise each crossing is stored as
+  "would release" with the reason.
+- Admin: `PUT /api/v1/admin/triggers/{round_id}/{index}` stores a trigger,
+  `POST .../chain` sends `set_trigger` (after which it cannot change),
+  `POST /api/v1/admin/triggers/check` runs the oracle now.
+- Public: `GET /api/v1/triggers`, `GET /api/v1/triggers/rounds/{round_id}` and
+  `GET /api/v1/triggers/checks`. The round page (`/impact/{round_id}`) shows
+  the trigger, the latest reading against the threshold and every check with a
+  devnet Explorer link.
+- The program change needs a new devnet deploy; the steps are in
+  [threshold/docs/blockchain.rst](threshold/docs/blockchain.rst).
+
+More: [threshold/docs/triggers.rst](threshold/docs/triggers.rst).
 
 ## Credits
 

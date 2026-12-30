@@ -92,6 +92,10 @@ Anchor program
 - ``submit_progress_report``: a progress report from the implementing partner.
 - ``disburse_tranche``: release of the next tranche.
 - ``record_impact``: pre- and post-intervention scores.
+- ``set_trigger``: a parametric payout trigger on a round (v0.3, see
+  :doc:`triggers`).
+- ``release_on_trigger``: the oracle's release of a trigger's escrowed USDC
+  tranche to the NGO wallet (v0.3).
 
 Build and test (Rust toolchain; Anchor CLI for deploys):
 
@@ -104,6 +108,61 @@ Build and test (Rust toolchain; Anchor CLI for deploys):
    anchor deploy --provider.cluster devnet
 
 After a deploy, set ``SOLANA_PROGRAM_ID`` to the program id.
+
+v0.3: parametric triggers (needs a new devnet deploy)
+-----------------------------------------------------
+
+What changed in ``programs/threshold_fund`` (0.2.0 to 0.3.0):
+
+- New account ``RoundTrigger`` (212 bytes + 8-byte discriminator) at
+  ``["trigger", round_pda, [trigger_index]]``: metric id, fixed-point
+  threshold, tranche amount, mint, NGO wallet, oracle authority, when it was
+  set, and after release the observed value, observation date, data hash and
+  release time.
+- New instruction ``set_trigger`` (round authority signs, pays for the
+  account). Triggers cannot be changed after they are set.
+- New instruction ``release_on_trigger`` (the trigger's oracle authority
+  signs). It checks the observation (``logic::check_trigger_release``) and the
+  two token accounts (``logic::read_token_account``,
+  ``logic::check_payout_accounts``), then CPIs SPL Token ``Transfer`` from the
+  escrow (owned by the trigger PDA, signed with its seeds) to the NGO's token
+  account. Only the classic SPL Token program is accepted.
+- New events ``TriggerSet`` and ``TriggerReleased`` (value, date, hash, amount).
+- New error codes 6026-6042, appended; 6000-6025 keep their numbers.
+- Unchanged: ``FundingRound`` and ``Contribution`` layouts and sizes, the five
+  existing instructions, their accounts, arguments and discriminators, and the
+  existing events. Rounds already on devnet keep working and can take
+  triggers. ``idl/threshold_fund.json`` gains the new items only (the old
+  entries are byte-identical), and the Node client and
+  ``backend/services/threshold_program.py`` gain builders for the new
+  instructions.
+
+The repo's IDL was produced with ``anchor-lang``'s ``idl-build`` feature
+(``cargo test __anchor_private_print_idl --features idl-build``), assembled the
+way ``anchor build`` does. ``cargo test`` covers the rules; the token CPI
+itself runs only on a validator (``tests/localnet.integration.test.js`` under
+``anchor test``).
+
+Deploy steps (devnet, done by hand):
+
+.. code-block:: bash
+
+   cd threshold/blockchain
+   anchor build
+   anchor keys list                      # must match declare_id! in lib.rs and Anchor.toml
+   anchor test                           # optional: localnet run, including the trigger lifecycle
+   solana program show <PROGRAM_ID> --url devnet   # current size and upgrade authority
+   anchor upgrade target/deploy/threshold_fund.so --program-id <PROGRAM_ID> \
+     --provider.cluster devnet           # or `anchor deploy --provider.cluster devnet` for a first deploy
+   npm run idl:copy                      # target/idl -> idl/threshold_fund.json; commit any diff
+
+If the upgrade fails because the program account is too small for the larger
+binary, extend it first (``solana program extend <PROGRAM_ID> <extra bytes>
+--url devnet``) and run the upgrade again. The program id does not change, so
+``SOLANA_PROGRAM_ID`` stays the same. Then set ``ORACLE_KEYPAIR`` on the
+backend (a separate devnet key with a little SOL), store a trigger, send it
+with ``POST /api/v1/admin/triggers/{round_id}/{index}/chain`` and fund the
+escrow (:doc:`triggers`).
 
 Node client
 -----------

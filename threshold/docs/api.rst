@@ -239,3 +239,22 @@ See :doc:`ngos` for the signed messages, statuses and where donations come from.
   with ``Authorization: Bearer <token>``.
 - ``GET /api/v1/admin/ngos`` and ``POST /api/v1/admin/ngos/{id}/recheck``,
   ``/approve``, ``/reject``, ``/revoke`` (**admin**).
+
+Automatic payouts (parametric triggers)
+---------------------------------------
+
+See :doc:`triggers`. Devnet only; nothing is sent without ``ORACLE_KEYPAIR``.
+
+- ``GET /api/v1/triggers``: every trigger with its latest stored reading.
+- ``GET /api/v1/triggers/rounds/{round_id}``: a round's triggers, readings,
+  trigger and escrow addresses, and check history. 404 for an unknown round.
+- ``GET /api/v1/triggers/checks``: checks, newest first (``?round_id=``,
+  ``?limit=1..200``).
+- ``PUT /api/v1/admin/triggers/{round_id}/{trigger_index}`` (**admin**): store
+  a trigger (``metric``, ``threshold``, ``tranche_usdc``, ``ngo_wallet``,
+  optional ``ngo_name`` and ``oracle_authority``). 409 once it is on chain.
+- ``DELETE /api/v1/admin/triggers/{round_id}/{trigger_index}`` (**admin**).
+- ``POST /api/v1/admin/triggers/{round_id}/{trigger_index}/chain`` (**admin**):
+  send ``set_trigger`` (devnet, ``SOLANA_KEYPAIR``). Idempotent.
+- ``POST /api/v1/admin/triggers/check`` (**admin**): run the oracle now. It
+  also runs after every ingestion run (``triggers`` in the ingestion result).

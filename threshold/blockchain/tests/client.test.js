@@ -122,9 +122,12 @@ test("IDL matches the program's instructions and accounts", () => {
   assert.equal(idl.metadata.name, "threshold_fund");
   assert.deepEqual(
     idl.instructions.map((i) => i.name).sort(),
-    ["disburse_tranche", "initialize_round", "record_contribution", "record_impact", "submit_progress_report"]
+    [
+      "disburse_tranche", "initialize_round", "record_contribution", "record_impact",
+      "release_on_trigger", "set_trigger", "submit_progress_report",
+    ]
   );
-  assert.deepEqual(idl.accounts.map((a) => a.name).sort(), ["Contribution", "FundingRound"]);
+  assert.deepEqual(idl.accounts.map((a) => a.name).sort(), ["Contribution", "FundingRound", "RoundTrigger"]);
   const init = idl.instructions.find((i) => i.name === "initialize_round");
   assert.deepEqual(init.args.map((a) => a.name), [
     "round_id", "region_id", "target_amount", "deadline", "charity_wallets", "tranche_percentages",

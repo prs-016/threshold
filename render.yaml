@@ -92,6 +92,10 @@ services:
       # HMAC key for NGO dashboard session tokens (Render makes a random one).
       - key: NGO_SESSION_SECRET
         generateValue: true
+      # Parametric payouts: devnet signer for release_on_trigger (JSON byte array).
+      # Empty = crossings are only recorded as "would release". Devnet only.
+      - key: ORACLE_KEYPAIR
+        sync: false
   # Alternative to Vercel: host the frontend as a free Render static site.
   # Uncomment, then set VITE_API_URL to the backend's onrender.com URL.
   # - type: web

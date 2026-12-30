@@ -192,3 +192,8 @@ app.include_router(matching_router.router, prefix=f"{settings.api_v1_str}/matchi
 from routers import ngos as ngos_router  # noqa: E402  (NGO sign-up, directory, dashboard and admin review)
 
 app.include_router(ngos_router.router, prefix=settings.api_v1_str, tags=["ngos"])
+
+from routers import triggers as triggers_router  # noqa: E402  (parametric payouts on Solana devnet)
+
+app.include_router(triggers_router.router, prefix=f"{settings.api_v1_str}/triggers", tags=["triggers"])
+app.include_router(triggers_router.admin_router, prefix=f"{settings.api_v1_str}/admin/triggers", tags=["triggers"])

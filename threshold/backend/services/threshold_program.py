@@ -46,8 +46,11 @@ DISCRIMINATORS: dict[str, bytes] = {
     "submit_progress_report": bytes([49, 237, 216, 28, 164, 123, 198, 182]),
     "disburse_tranche": bytes([153, 96, 150, 124, 59, 250, 47, 15]),
     "record_impact": bytes([108, 45, 184, 238, 125, 181, 251, 78]),
+    "set_trigger": bytes([136, 163, 123, 35, 241, 129, 143, 95]),
+    "release_on_trigger": bytes([0, 175, 111, 9, 112, 252, 197, 122]),
 }
 FUNDING_ROUND_ACCOUNT_DISCRIMINATOR = bytes([137, 235, 160, 80, 252, 185, 180, 4])
+ROUND_TRIGGER_ACCOUNT_DISCRIMINATOR = bytes([200, 69, 123, 255, 55, 37, 156, 14])
 
 # Limits mirrored from programs/threshold_fund/src/logic.rs.
 TRANCHE_COUNT = 3
@@ -336,3 +339,208 @@ def is_valid_report_hash(value: str) -> bool:
 def report_hash_for_url(url: str) -> str:
     """64-char sha256 hex of a report URL string (the URL itself, not the page it points to)."""
     return hashlib.sha256(url.strip().encode("utf-8")).hexdigest()
+
+
+# ----------------------------------------------------------------- parametric triggers
+# set_trigger / release_on_trigger (programs/threshold_fund/src/lib.rs). A
+# trigger PDA is ["trigger", round_pda, [trigger_index]]; it owns the escrow,
+# which is its associated token account for the trigger's mint.
+TRIGGER_SEED = b"trigger"
+TOKEN_PROGRAM_ID = Pubkey.from_string("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
+ASSOCIATED_TOKEN_PROGRAM_ID = Pubkey.from_string("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")
+MAX_TRIGGERS = 4
+VALUE_SCALE = 100  # values and thresholds are fixed point with two decimals
+TOKEN_ACCOUNT_LEN = 165
+
+# metric name -> (metric_id stored on chain, region_features column, unit)
+METRICS: dict[str, tuple[int, str, str]] = {
+    "dhw": (0, "dhw_current", "°C-weeks"),
+    "score": (1, "threshold_proximity_score", "score (0-10)"),
+    "sst_anomaly": (2, "sst_anomaly", "°C"),
+    "bleaching_alert": (3, "bleaching_alert_level", "CRW alert level"),
+}
+METRIC_NAMES = {v[0]: k for k, v in METRICS.items()}
+
+
+def to_fixed_point(value: float) -> int:
+    """8.25 -> 825: two decimals, rounded half away from zero (as the Node client)."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    return int(Decimal(str(value)).scaleb(2).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def from_fixed_point(value: int) -> float:
+    return int(value) / VALUE_SCALE
+
+
+def day_start(ts: int) -> int:
+    """00:00 UTC of the day containing ts (logic.rs day_start)."""
+    return int(ts) - int(ts) % 86_400
+
+
+def trigger_pda(program_id: Pubkey, round_address: Pubkey, trigger_index: int) -> Pubkey:
+    return Pubkey.find_program_address([TRIGGER_SEED, bytes(round_address), bytes([trigger_index])], program_id)[0]
+
+
+def associated_token_address(owner: Pubkey, mint: Pubkey) -> Pubkey:
+    """Associated token account of owner (a wallet or a PDA) for mint."""
+    return Pubkey.find_program_address(
+        [bytes(owner), bytes(TOKEN_PROGRAM_ID), bytes(mint)], ASSOCIATED_TOKEN_PROGRAM_ID
+    )[0]
+
+
+def _i64_checked(value: int) -> bytes:
+    if not -(2**63) <= int(value) < 2**63:
+        raise ValueError("value out of range for i64")
+    return _i64(int(value))
+
+
+def set_trigger_ix(
+    program_id: Pubkey,
+    authority: Pubkey,
+    round_address: Pubkey,
+    *,
+    trigger_index: int,
+    metric_id: int,
+    threshold: int,
+    tranche_amount: int,
+    mint: Pubkey,
+    ngo_wallet: Pubkey,
+    oracle_authority: Pubkey,
+) -> tuple[Instruction, Pubkey]:
+    if not 0 <= trigger_index < MAX_TRIGGERS:
+        raise ValueError(f"trigger_index must be 0-{MAX_TRIGGERS - 1}")
+    if metric_id not in METRIC_NAMES:
+        raise ValueError("unknown metric_id")
+    if not 0 < int(tranche_amount) <= U64_MAX:
+        raise ValueError("tranche_amount must be a positive u64")
+    pda = trigger_pda(program_id, round_address, trigger_index)
+    data = (
+        DISCRIMINATORS["set_trigger"]
+        + _u8(trigger_index)
+        + _u8(metric_id)
+        + _i64_checked(threshold)
+        + _u64(int(tranche_amount))
+        + bytes(mint)
+        + bytes(ngo_wallet)
+        + bytes(oracle_authority)
+    )
+    accounts = [
+        AccountMeta(round_address, is_signer=False, is_writable=False),
+        AccountMeta(pda, is_signer=False, is_writable=True),
+        AccountMeta(authority, is_signer=True, is_writable=True),
+        AccountMeta(SYSTEM_PROGRAM_ID, is_signer=False, is_writable=False),
+    ]
+    return Instruction(program_id, data, accounts), pda
+
+
+def release_on_trigger_ix(
+    program_id: Pubkey,
+    oracle_authority: Pubkey,
+    round_address: Pubkey,
+    *,
+    trigger_index: int,
+    observed_value: int,
+    observation_date: int,
+    data_hash: bytes,
+    mint: Pubkey,
+    ngo_wallet: Pubkey,
+) -> Instruction:
+    if len(data_hash) != 32:
+        raise ValueError("data_hash must be 32 bytes")
+    pda = trigger_pda(program_id, round_address, trigger_index)
+    data = (
+        DISCRIMINATORS["release_on_trigger"]
+        + _i64_checked(observed_value)
+        + _i64_checked(observation_date)
+        + bytes(data_hash)
+    )
+    accounts = [
+        AccountMeta(round_address, is_signer=False, is_writable=False),
+        AccountMeta(pda, is_signer=False, is_writable=True),
+        AccountMeta(oracle_authority, is_signer=True, is_writable=False),
+        AccountMeta(associated_token_address(pda, mint), is_signer=False, is_writable=True),
+        AccountMeta(associated_token_address(ngo_wallet, mint), is_signer=False, is_writable=True),
+        AccountMeta(TOKEN_PROGRAM_ID, is_signer=False, is_writable=False),
+    ]
+    return Instruction(program_id, data, accounts)
+
+
+def create_ata_idempotent_ix(payer: Pubkey, owner: Pubkey, mint: Pubkey) -> Instruction:
+    """Associated Token Account program CreateIdempotent (a no-op when it exists)."""
+    accounts = [
+        AccountMeta(payer, is_signer=True, is_writable=True),
+        AccountMeta(associated_token_address(owner, mint), is_signer=False, is_writable=True),
+        AccountMeta(owner, is_signer=False, is_writable=False),
+        AccountMeta(mint, is_signer=False, is_writable=False),
+        AccountMeta(SYSTEM_PROGRAM_ID, is_signer=False, is_writable=False),
+        AccountMeta(TOKEN_PROGRAM_ID, is_signer=False, is_writable=False),
+    ]
+    return Instruction(ASSOCIATED_TOKEN_PROGRAM_ID, bytes([1]), accounts)
+
+
+@dataclass
+class RoundTriggerState:
+    funding_round: str
+    trigger_index: int
+    metric_id: int
+    threshold: int
+    tranche_amount: int
+    mint: str
+    ngo_wallet: str
+    oracle_authority: str
+    set_at: int
+    released: bool
+    released_at: int
+    observed_value: int
+    observation_date: int
+    data_hash: str
+    bump: int = 0
+
+
+def decode_round_trigger(data: bytes) -> RoundTriggerState:
+    """Decode a RoundTrigger account (field order from lib.rs)."""
+    if bytes(data[:8]) != ROUND_TRIGGER_ACCOUNT_DISCRIMINATOR:
+        raise ValueError("not a RoundTrigger account")
+    r = _Reader(bytes(data[8:]))
+    bump = r.u8()
+    funding_round = r.pubkey()
+    index = r.u8()
+    metric = r.u8()
+    threshold = r.i64()
+    tranche = r.u64()
+    mint = r.pubkey()
+    ngo = r.pubkey()
+    oracle = r.pubkey()
+    set_at = r.i64()
+    released = r.u8() == 1
+    released_at = r.i64()
+    value = r.i64()
+    obs_date = r.i64()
+    data_hash = r.take(32).hex()
+    return RoundTriggerState(
+        funding_round=funding_round,
+        trigger_index=index,
+        metric_id=metric,
+        threshold=threshold,
+        tranche_amount=tranche,
+        mint=mint,
+        ngo_wallet=ngo,
+        oracle_authority=oracle,
+        set_at=set_at,
+        released=released,
+        released_at=released_at,
+        observed_value=value,
+        observation_date=obs_date,
+        data_hash=data_hash,
+        bump=bump,
+    )
+
+
+def token_account_amount(data: Optional[bytes], mint: Pubkey, owner: Pubkey) -> Optional[int]:
+    """Balance of an initialized SPL token account for (mint, owner); None when it is not one."""
+    if not data or len(data) != TOKEN_ACCOUNT_LEN or data[108] != 1:
+        return None
+    if bytes(data[0:32]) != bytes(mint) or bytes(data[32:64]) != bytes(owner):
+        return None
+    return struct.unpack("<Q", bytes(data[64:72]))[0]

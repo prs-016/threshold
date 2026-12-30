@@ -256,6 +256,163 @@ pub fn check_impact(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Parametric triggers: pay a fixed tranche when a measured metric crosses a level
+// ---------------------------------------------------------------------------
+
+/// Highest metric id a trigger may name. The program only stores the id; its
+/// meaning is fixed off chain (docs/triggers.rst): 0 = degree heating weeks,
+/// 1 = THRESHOLD score, 2 = SST anomaly, 3 = CRW bleaching alert level.
+pub const MAX_METRIC_ID: u8 = 3;
+/// Trigger values and thresholds are fixed point with two decimals (8.25 -> 825).
+pub const VALUE_SCALE: i64 = 100;
+/// Most triggers one round can carry (trigger_index 0..MAX_TRIGGERS).
+pub const MAX_TRIGGERS: u8 = 4;
+pub const SECONDS_PER_DAY: i64 = 86_400;
+/// Size of a classic SPL Token account.
+pub const TOKEN_ACCOUNT_LEN: usize = 165;
+/// SPL Token instruction tag for `Transfer`.
+pub const SPL_TRANSFER_TAG: u8 = 3;
+
+/// Checks for `set_trigger`. `trigger_address` is the trigger PDA itself, which
+/// must never be the payout wallet (it owns the escrow).
+pub fn validate_trigger_params(
+    trigger_index: u8,
+    metric_id: u8,
+    tranche_amount: u64,
+    mint: &Pubkey,
+    ngo_wallet: &Pubkey,
+    oracle_authority: &Pubkey,
+    trigger_address: &Pubkey,
+) -> LogicResult {
+    if trigger_index >= MAX_TRIGGERS {
+        return Err(ErrorCode::InvalidTriggerIndex);
+    }
+    if metric_id > MAX_METRIC_ID {
+        return Err(ErrorCode::InvalidMetric);
+    }
+    if tranche_amount == 0 {
+        return Err(ErrorCode::InvalidTriggerAmount);
+    }
+    if *mint == Pubkey::default() {
+        return Err(ErrorCode::InvalidMint);
+    }
+    if *ngo_wallet == Pubkey::default() || ngo_wallet == trigger_address {
+        return Err(ErrorCode::InvalidNgoWallet);
+    }
+    if *oracle_authority == Pubkey::default() {
+        return Err(ErrorCode::InvalidOracleAuthority);
+    }
+    Ok(())
+}
+
+/// Start (00:00 UTC) of the day that contains `ts`.
+pub fn day_start(ts: i64) -> i64 {
+    ts - ts.rem_euclid(SECONDS_PER_DAY)
+}
+
+/// What `release_on_trigger` compares against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TriggerTerms {
+    pub released: bool,
+    pub threshold: i64,
+    pub tranche_amount: u64,
+    /// When the trigger was set (cluster clock).
+    pub set_at: i64,
+}
+
+/// Rules for `release_on_trigger`, in this order:
+/// - the tranche has not been released before;
+/// - the observation is not dated in the future;
+/// - the observation is not from before the day the trigger was set, so a
+///   trigger never pays for a reading it was set up after;
+/// - the observed value is at or above the threshold;
+/// - the escrow holds at least the tranche amount.
+pub fn check_trigger_release(
+    terms: &TriggerTerms,
+    observed_value: i64,
+    observation_date: i64,
+    now: i64,
+    escrow_balance: u64,
+) -> LogicResult {
+    if terms.released {
+        return Err(ErrorCode::TriggerAlreadyReleased);
+    }
+    if observation_date > now {
+        return Err(ErrorCode::ObservationInFuture);
+    }
+    if observation_date < day_start(terms.set_at) {
+        return Err(ErrorCode::ObservationBeforeTrigger);
+    }
+    if observed_value < terms.threshold {
+        return Err(ErrorCode::BelowThreshold);
+    }
+    if escrow_balance < terms.tranche_amount {
+        return Err(ErrorCode::InsufficientEscrow);
+    }
+    Ok(())
+}
+
+/// The fields of an SPL Token account that the release checks need.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TokenAccountView {
+    pub mint: Pubkey,
+    pub owner: Pubkey,
+    pub amount: u64,
+}
+
+/// Reads an initialized (not frozen) classic SPL Token account:
+/// mint [0..32], owner [32..64], amount [64..72] LE, state [108] (1 = initialized).
+pub fn read_token_account(data: &[u8]) -> LogicResult<TokenAccountView> {
+    if data.len() != TOKEN_ACCOUNT_LEN || data[108] != 1 {
+        return Err(ErrorCode::InvalidTokenAccount);
+    }
+    let key = |range: core::ops::Range<usize>| -> Pubkey {
+        let mut bytes = [0u8; 32];
+        bytes.copy_from_slice(&data[range]);
+        Pubkey::new_from_array(bytes)
+    };
+    let mut amount = [0u8; 8];
+    amount.copy_from_slice(&data[64..72]);
+    Ok(TokenAccountView {
+        mint: key(0..32),
+        owner: key(32..64),
+        amount: u64::from_le_bytes(amount),
+    })
+}
+
+/// The escrow must hold the trigger's mint and be owned by the trigger PDA;
+/// the destination must hold the same mint and belong to the NGO wallet.
+pub fn check_payout_accounts(
+    escrow: &TokenAccountView,
+    destination: &TokenAccountView,
+    mint: &Pubkey,
+    trigger_address: &Pubkey,
+    ngo_wallet: &Pubkey,
+) -> LogicResult {
+    if escrow.mint != *mint {
+        return Err(ErrorCode::EscrowMintMismatch);
+    }
+    if escrow.owner != *trigger_address {
+        return Err(ErrorCode::EscrowOwnerMismatch);
+    }
+    if destination.mint != *mint {
+        return Err(ErrorCode::DestinationMintMismatch);
+    }
+    if destination.owner != *ngo_wallet {
+        return Err(ErrorCode::DestinationOwnerMismatch);
+    }
+    Ok(())
+}
+
+/// Instruction data for SPL Token `Transfer { amount }`.
+pub fn spl_transfer_data(amount: u64) -> Vec<u8> {
+    let mut data = Vec::with_capacity(9);
+    data.push(SPL_TRANSFER_TAG);
+    data.extend_from_slice(&amount.to_le_bytes());
+    data
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -590,5 +747,271 @@ mod tests {
             .map(|i| tranche_amount(raised, &pct, i).unwrap())
             .sum();
         assert_eq!(paid, raised);
+    }
+    // ---------------------------------------------------------- triggers
+    fn keys() -> (Pubkey, Pubkey, Pubkey, Pubkey) {
+        (
+            Pubkey::new_unique(),
+            Pubkey::new_unique(),
+            Pubkey::new_unique(),
+            Pubkey::new_unique(),
+        )
+    }
+
+    #[test]
+    fn trigger_param_rules() {
+        let (mint, ngo, oracle, trig) = keys();
+        let d = Pubkey::default();
+        assert_eq!(
+            validate_trigger_params(0, 0, 1, &mint, &ngo, &oracle, &trig),
+            Ok(())
+        );
+        assert_eq!(
+            validate_trigger_params(
+                MAX_TRIGGERS - 1,
+                MAX_METRIC_ID,
+                u64::MAX,
+                &mint,
+                &ngo,
+                &oracle,
+                &trig
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            validate_trigger_params(MAX_TRIGGERS, 0, 1, &mint, &ngo, &oracle, &trig),
+            Err(ErrorCode::InvalidTriggerIndex)
+        );
+        assert_eq!(
+            validate_trigger_params(0, MAX_METRIC_ID + 1, 1, &mint, &ngo, &oracle, &trig),
+            Err(ErrorCode::InvalidMetric)
+        );
+        assert_eq!(
+            validate_trigger_params(0, 0, 0, &mint, &ngo, &oracle, &trig),
+            Err(ErrorCode::InvalidTriggerAmount)
+        );
+        assert_eq!(
+            validate_trigger_params(0, 0, 1, &d, &ngo, &oracle, &trig),
+            Err(ErrorCode::InvalidMint)
+        );
+        assert_eq!(
+            validate_trigger_params(0, 0, 1, &mint, &d, &oracle, &trig),
+            Err(ErrorCode::InvalidNgoWallet)
+        );
+        assert_eq!(
+            validate_trigger_params(0, 0, 1, &mint, &trig, &oracle, &trig),
+            Err(ErrorCode::InvalidNgoWallet)
+        );
+        assert_eq!(
+            validate_trigger_params(0, 0, 1, &mint, &ngo, &d, &trig),
+            Err(ErrorCode::InvalidOracleAuthority)
+        );
+    }
+
+    #[test]
+    fn day_start_floors_to_utc_midnight() {
+        assert_eq!(day_start(0), 0);
+        assert_eq!(day_start(DAY - 1), 0);
+        assert_eq!(day_start(DAY), DAY);
+        assert_eq!(day_start(NOW + 3_600), NOW - NOW.rem_euclid(DAY));
+        assert_eq!(day_start(-1), -DAY);
+    }
+
+    fn terms() -> TriggerTerms {
+        // DHW >= 8.00, pays 5_000 USDC (6 decimals), set at NOW.
+        TriggerTerms {
+            released: false,
+            threshold: 8 * VALUE_SCALE,
+            tranche_amount: 5_000_000_000,
+            set_at: NOW,
+        }
+    }
+
+    #[test]
+    fn release_needs_value_at_or_above_threshold() {
+        let t = terms();
+        let today = day_start(NOW);
+        assert_eq!(
+            check_trigger_release(&t, 800, today, NOW, t.tranche_amount),
+            Ok(())
+        );
+        assert_eq!(check_trigger_release(&t, 1_250, NOW, NOW, u64::MAX), Ok(()));
+        assert_eq!(
+            check_trigger_release(&t, 799, today, NOW, t.tranche_amount),
+            Err(ErrorCode::BelowThreshold)
+        );
+        // Negative thresholds work too (e.g. an SST anomaly trigger).
+        let cold = TriggerTerms {
+            threshold: -150,
+            ..t
+        };
+        assert_eq!(
+            check_trigger_release(&cold, -150, today, NOW, t.tranche_amount),
+            Ok(())
+        );
+        assert_eq!(
+            check_trigger_release(&cold, -151, today, NOW, t.tranche_amount),
+            Err(ErrorCode::BelowThreshold)
+        );
+    }
+
+    #[test]
+    fn release_happens_once() {
+        let t = TriggerTerms {
+            released: true,
+            ..terms()
+        };
+        assert_eq!(
+            check_trigger_release(&t, 2_000, NOW, NOW, u64::MAX),
+            Err(ErrorCode::TriggerAlreadyReleased)
+        );
+    }
+
+    #[test]
+    fn release_observation_date_window() {
+        let t = terms();
+        assert_eq!(
+            check_trigger_release(&t, 900, NOW + 1, NOW, t.tranche_amount),
+            Err(ErrorCode::ObservationInFuture)
+        );
+        // A reading dated the day the trigger was set counts, the day before does not.
+        assert_eq!(
+            check_trigger_release(&t, 900, day_start(NOW), NOW + DAY, t.tranche_amount),
+            Ok(())
+        );
+        assert_eq!(
+            check_trigger_release(&t, 900, day_start(NOW) - 1, NOW + DAY, t.tranche_amount),
+            Err(ErrorCode::ObservationBeforeTrigger)
+        );
+    }
+
+    #[test]
+    fn release_needs_enough_in_escrow() {
+        let t = terms();
+        assert_eq!(
+            check_trigger_release(&t, 900, NOW, NOW, t.tranche_amount - 1),
+            Err(ErrorCode::InsufficientEscrow)
+        );
+        assert_eq!(
+            check_trigger_release(&t, 900, NOW, NOW, 0),
+            Err(ErrorCode::InsufficientEscrow)
+        );
+    }
+
+    fn token_account(mint: &Pubkey, owner: &Pubkey, amount: u64, state: u8) -> Vec<u8> {
+        let mut data = vec![0u8; TOKEN_ACCOUNT_LEN];
+        data[0..32].copy_from_slice(mint.as_ref());
+        data[32..64].copy_from_slice(owner.as_ref());
+        data[64..72].copy_from_slice(&amount.to_le_bytes());
+        data[108] = state;
+        data
+    }
+
+    #[test]
+    fn token_account_parsing() {
+        let (mint, owner, _, _) = keys();
+        let view = read_token_account(&token_account(&mint, &owner, 42, 1)).unwrap();
+        assert_eq!(
+            view,
+            TokenAccountView {
+                mint,
+                owner,
+                amount: 42
+            }
+        );
+        assert_eq!(
+            read_token_account(&token_account(&mint, &owner, 42, 0)),
+            Err(ErrorCode::InvalidTokenAccount)
+        );
+        // Frozen accounts cannot send or receive.
+        assert_eq!(
+            read_token_account(&token_account(&mint, &owner, 42, 2)),
+            Err(ErrorCode::InvalidTokenAccount)
+        );
+        assert_eq!(
+            read_token_account(&[0u8; 82]),
+            Err(ErrorCode::InvalidTokenAccount)
+        );
+        assert_eq!(read_token_account(&[]), Err(ErrorCode::InvalidTokenAccount));
+    }
+
+    #[test]
+    fn payout_account_rules() {
+        let (mint, ngo, other, trig) = keys();
+        let escrow = TokenAccountView {
+            mint,
+            owner: trig,
+            amount: 10,
+        };
+        let dest = TokenAccountView {
+            mint,
+            owner: ngo,
+            amount: 0,
+        };
+        assert_eq!(
+            check_payout_accounts(&escrow, &dest, &mint, &trig, &ngo),
+            Ok(())
+        );
+        assert_eq!(
+            check_payout_accounts(
+                &TokenAccountView {
+                    mint: other,
+                    ..escrow
+                },
+                &dest,
+                &mint,
+                &trig,
+                &ngo
+            ),
+            Err(ErrorCode::EscrowMintMismatch)
+        );
+        assert_eq!(
+            check_payout_accounts(
+                &TokenAccountView {
+                    owner: other,
+                    ..escrow
+                },
+                &dest,
+                &mint,
+                &trig,
+                &ngo
+            ),
+            Err(ErrorCode::EscrowOwnerMismatch)
+        );
+        assert_eq!(
+            check_payout_accounts(
+                &escrow,
+                &TokenAccountView {
+                    mint: other,
+                    ..dest
+                },
+                &mint,
+                &trig,
+                &ngo
+            ),
+            Err(ErrorCode::DestinationMintMismatch)
+        );
+        assert_eq!(
+            check_payout_accounts(
+                &escrow,
+                &TokenAccountView {
+                    owner: other,
+                    ..dest
+                },
+                &mint,
+                &trig,
+                &ngo
+            ),
+            Err(ErrorCode::DestinationOwnerMismatch)
+        );
+    }
+
+    #[test]
+    fn spl_transfer_encoding() {
+        assert_eq!(spl_transfer_data(1), vec![3, 1, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(
+            spl_transfer_data(5_000_000_000),
+            vec![3, 0, 0xf2, 0x05, 0x2a, 0x01, 0, 0, 0]
+        );
     }
 }

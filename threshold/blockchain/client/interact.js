@@ -22,6 +22,17 @@ const CONTRIBUTION_SEED = Buffer.from("contribution");
 const SYSTEM_PROGRAM_ID = new PublicKey("11111111111111111111111111111111");
 const DEFAULT_TRANCHES = [40, 30, 30];
 
+// Parametric triggers (set_trigger / release_on_trigger), see docs/triggers.rst.
+const TRIGGER_SEED = Buffer.from("trigger");
+const TOKEN_PROGRAM_ID = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const ASSOCIATED_TOKEN_PROGRAM_ID = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+// Devnet USDC (Circle's devnet mint), the same default as the backend's SOLANA_USDC_MINT.
+const DEVNET_USDC_MINT = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
+// metric_id values; the program stores only the number.
+const METRICS = { dhw: 0, score: 1, sst_anomaly: 2, bleaching_alert: 3 };
+// Trigger values are fixed point with two decimals (8.25 -> 825).
+const VALUE_SCALE = 100;
+
 function getMode() {
   const mode = (process.env.THRESHOLD_CHAIN_MODE || "mock").trim().toLowerCase();
   return mode === "devnet" ? "devnet" : "mock";
@@ -90,6 +101,77 @@ function deriveContributionPda(programId, roundPda, contributionId) {
     [CONTRIBUTION_SEED, new PublicKey(roundPda).toBuffer(), u64Le(contributionId)],
     new PublicKey(programId)
   )[0];
+}
+
+function deriveTriggerPda(programId, roundPda, triggerIndex) {
+  return PublicKey.findProgramAddressSync(
+    [TRIGGER_SEED, new PublicKey(roundPda).toBuffer(), Buffer.from([Number(triggerIndex)])],
+    new PublicKey(programId)
+  )[0];
+}
+
+// Associated token account; the owner may be a PDA (the trigger owns its escrow).
+function deriveAssociatedTokenAccount(owner, mint) {
+  return PublicKey.findProgramAddressSync(
+    [new PublicKey(owner).toBuffer(), TOKEN_PROGRAM_ID.toBuffer(), new PublicKey(mint).toBuffer()],
+    ASSOCIATED_TOKEN_PROGRAM_ID
+  )[0];
+}
+
+// 8.25 -> 825n. Rounds half away from zero, like the backend's to_fixed_point.
+function toFixedPoint(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) throw new Error(`Not a number: ${value}`);
+  const scaled = Math.abs(n) * VALUE_SCALE;
+  const rounded = BigInt(Math.floor(scaled + 0.5 + 1e-9));
+  return n < 0 ? -rounded : rounded;
+}
+
+function metricId(metric) {
+  if (typeof metric === "number" && Number.isInteger(metric)) return metric;
+  if (/^\d+$/.test(String(metric))) return Number(metric);
+  const id = METRICS[String(metric)];
+  if (id === undefined) throw new Error(`Unknown metric: ${metric} (use ${Object.keys(METRICS).join(", ")})`);
+  return id;
+}
+
+function toDataHashBytes(hash) {
+  const s = String(hash || "");
+  if (!/^[0-9a-fA-F]{64}$/.test(s)) throw new Error("data hash must be 64 hex characters (sha256)");
+  return Array.from(Buffer.from(s, "hex"));
+}
+
+// Associated Token Account program CreateIdempotent (instruction 1): does nothing
+// when the account already exists.
+function buildCreateAtaIdempotentIx(payer, owner, mint) {
+  const { TransactionInstruction } = require("@solana/web3.js");
+  const ata = deriveAssociatedTokenAccount(owner, mint);
+  return new TransactionInstruction({
+    programId: ASSOCIATED_TOKEN_PROGRAM_ID,
+    keys: [
+      { pubkey: new PublicKey(payer), isSigner: true, isWritable: true },
+      { pubkey: ata, isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(owner), isSigner: false, isWritable: false },
+      { pubkey: new PublicKey(mint), isSigner: false, isWritable: false },
+      { pubkey: SYSTEM_PROGRAM_ID, isSigner: false, isWritable: false },
+      { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+    ],
+    data: Buffer.from([1]),
+  });
+}
+
+// SPL Token Transfer (instruction 3) of `amount` base units.
+function buildSplTransferIx(source, destination, owner, amount) {
+  const { TransactionInstruction } = require("@solana/web3.js");
+  return new TransactionInstruction({
+    programId: TOKEN_PROGRAM_ID,
+    keys: [
+      { pubkey: new PublicKey(source), isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(destination), isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(owner), isSigner: true, isWritable: false },
+    ],
+    data: Buffer.concat([Buffer.from([3]), u64Le(amount)]),
+  });
 }
 
 // 64-char hex stays as-is; anything else (e.g. an email) is SHA-256 hashed.
@@ -356,6 +438,131 @@ class ThresholdFundClient {
     }));
   }
 
+  // ---------------------------------------------------------------- triggers
+  // Builds (does not send) set_trigger. threshold is fixed point (use toFixedPoint).
+  async buildSetTriggerIx({ roundPda, triggerIndex = 0, metric, threshold, trancheAmount, mint, ngoWallet, oracleAuthority }) {
+    const { BN } = require("@coral-xyz/anchor");
+    const triggerPda = deriveTriggerPda(this.programId, roundPda, triggerIndex);
+    const ix = await this.program()
+      .methods.setTrigger(
+        Number(triggerIndex),
+        metricId(metric),
+        new BN(threshold.toString()),
+        new BN(trancheAmount.toString()),
+        new PublicKey(mint),
+        new PublicKey(ngoWallet),
+        new PublicKey(oracleAuthority)
+      )
+      .accountsStrict({
+        fundingRound: new PublicKey(roundPda),
+        trigger: triggerPda,
+        authority: this.wallet.publicKey,
+        systemProgram: SYSTEM_PROGRAM_ID,
+      })
+      .instruction();
+    return { ix, triggerPda, escrow: deriveAssociatedTokenAccount(triggerPda, mint) };
+  }
+
+  // Builds (does not send) release_on_trigger, signed by this wallet as the oracle.
+  async buildReleaseOnTriggerIx({ roundPda, triggerIndex = 0, observedValue, observationDate, dataHash, mint, ngoWallet }) {
+    const { BN } = require("@coral-xyz/anchor");
+    const triggerPda = deriveTriggerPda(this.programId, roundPda, triggerIndex);
+    const escrow = deriveAssociatedTokenAccount(triggerPda, mint);
+    const ngoTokenAccount = deriveAssociatedTokenAccount(ngoWallet, mint);
+    const ix = await this.program()
+      .methods.releaseOnTrigger(
+        new BN(observedValue.toString()),
+        new BN(observationDate.toString()),
+        toDataHashBytes(dataHash)
+      )
+      .accountsStrict({
+        fundingRound: new PublicKey(roundPda),
+        trigger: triggerPda,
+        oracleAuthority: this.wallet.publicKey,
+        escrow,
+        ngoTokenAccount,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction();
+    return { ix, triggerPda, escrow, ngoTokenAccount };
+  }
+
+  async setTrigger(roundRef, { triggerIndex = 0, metric = "dhw", threshold, trancheAmount, mint = DEVNET_USDC_MINT, ngoWallet, oracleAuthority } = {}) {
+    const fixed = toFixedPoint(threshold);
+    if (!this.isConfiguredForDevnet()) {
+      return this._mock("trigger", { roundId: roundRef, triggerIndex, metric, threshold: fixed.toString(), trancheAmount, mint, ngoWallet });
+    }
+    const roundPda = this.resolveRoundPda(roundRef);
+    const { ix, triggerPda, escrow } = await this.buildSetTriggerIx({
+      roundPda, triggerIndex, metric, threshold: fixed, trancheAmount, mint, ngoWallet,
+      oracleAuthority: oracleAuthority || this.wallet.publicKey.toBase58(),
+    });
+    const txHash = await this._send(ix);
+    return {
+      status: "confirmed", txHash, roundPda: roundPda.toBase58(), triggerPda: triggerPda.toBase58(),
+      escrow: escrow.toBase58(), triggerIndex, metric, threshold: fixed.toString(), trancheAmount: String(trancheAmount),
+    };
+  }
+
+  async getTrigger(roundRef, triggerIndex = 0) {
+    if (!this.isConfiguredForDevnet()) {
+      return { status: "mock", roundId: roundRef, triggerIndex, released: false };
+    }
+    const roundPda = this.resolveRoundPda(roundRef);
+    const triggerPda = deriveTriggerPda(this.programId, roundPda, triggerIndex);
+    const t = await this.program().account.roundTrigger.fetch(triggerPda);
+    return {
+      triggerPda: triggerPda.toBase58(),
+      roundPda: t.fundingRound.toBase58(),
+      triggerIndex: t.triggerIndex,
+      metricId: t.metricId,
+      threshold: t.threshold.toString(),
+      trancheAmount: t.trancheAmount.toString(),
+      mint: t.mint.toBase58(),
+      ngoWallet: t.ngoWallet.toBase58(),
+      oracleAuthority: t.oracleAuthority.toBase58(),
+      setAt: t.setAt.toNumber(),
+      released: t.released,
+      releasedAt: t.releasedAt.toNumber(),
+      observedValue: t.observedValue.toString(),
+      observationDate: t.observationDate.toNumber(),
+      dataHash: Buffer.from(t.dataHash).toString("hex"),
+      escrow: deriveAssociatedTokenAccount(triggerPda, t.mint).toBase58(),
+    };
+  }
+
+  // Creates the trigger's escrow token account if needed and moves `amount`
+  // base units into it from this wallet's own token account (devnet USDC).
+  async fundEscrow(roundRef, triggerIndex, amount, mint = DEVNET_USDC_MINT) {
+    if (!this.isConfiguredForDevnet()) {
+      return this._mock("escrow", { roundId: roundRef, triggerIndex, amount, mint });
+    }
+    const roundPda = this.resolveRoundPda(roundRef);
+    const triggerPda = deriveTriggerPda(this.programId, roundPda, triggerIndex);
+    const escrow = deriveAssociatedTokenAccount(triggerPda, mint);
+    const source = deriveAssociatedTokenAccount(this.wallet.publicKey, mint);
+    const txHash = await this._send(
+      buildCreateAtaIdempotentIx(this.wallet.publicKey, triggerPda, mint),
+      buildSplTransferIx(source, escrow, this.wallet.publicKey, amount)
+    );
+    return { status: "confirmed", txHash, triggerPda: triggerPda.toBase58(), escrow: escrow.toBase58(), amount: String(amount) };
+  }
+
+  // Release by hand (the backend oracle does this after each ingestion run).
+  // The NGO's token account is created first if it does not exist yet.
+  async releaseOnTrigger(roundRef, triggerIndex, { observedValue, observationDate, dataHash }) {
+    if (!this.isConfiguredForDevnet()) {
+      return this._mock("release", { roundId: roundRef, triggerIndex, observedValue, observationDate, dataHash });
+    }
+    const trigger = await this.getTrigger(roundRef, triggerIndex);
+    const { ix, ngoTokenAccount } = await this.buildReleaseOnTriggerIx({
+      roundPda: trigger.roundPda, triggerIndex, observedValue: toFixedPoint(observedValue), observationDate,
+      dataHash, mint: trigger.mint, ngoWallet: trigger.ngoWallet,
+    });
+    const txHash = await this._send(buildCreateAtaIdempotentIx(this.wallet.publicKey, trigger.ngoWallet, trigger.mint), ix);
+    return { status: "confirmed", txHash, triggerPda: trigger.triggerPda, ngoTokenAccount: ngoTokenAccount.toBase58() };
+  }
+
   // Builds an instruction whose accounts are just { fundingRound, authority }.
   async buildAuthorityIx(method, args, roundPda) {
     return this.program()
@@ -379,7 +586,12 @@ const HELP = `Usage: node client/interact.js <command> [args]
   impact [round] [preScore] [postScore]
   get-round [round]
   history [round]
-"round" is a round PDA address or a numeric round id.`;
+  set-trigger [round] [triggerIndex] [metric] [threshold] [trancheBaseUnits] [ngoWallet] [oracle] [mint]
+  fund-escrow [round] [triggerIndex] [baseUnits] [mint]
+  get-trigger [round] [triggerIndex]
+  release-trigger [round] [triggerIndex] [observedValue] [observationDateUnix] [dataHashHex]
+"round" is a round PDA address or a numeric round id. metric: dhw, score,
+sst_anomaly or bleaching_alert. Amounts are token base units (USDC has 6 decimals).`;
 
 async function runCommand(argv, client = new ThresholdFundClient()) {
   const [command = "health", ...a] = argv;
@@ -408,6 +620,26 @@ async function runCommand(argv, client = new ThresholdFundClient()) {
       return client.getRound(a[0] || "demo-round");
     case "history":
       return client.getTransactionHistory(a[0] || "demo-round");
+    case "set-trigger":
+      return client.setTrigger(a[0] || "demo-round", {
+        triggerIndex: Number(a[1] || 0),
+        metric: a[2] || "dhw",
+        threshold: Number(a[3] || 8),
+        trancheAmount: BigInt(a[4] || 0),
+        ngoWallet: a[5],
+        oracleAuthority: a[6],
+        mint: a[7] || DEVNET_USDC_MINT,
+      });
+    case "fund-escrow":
+      return client.fundEscrow(a[0] || "demo-round", Number(a[1] || 0), BigInt(a[2] || 0), a[3] || DEVNET_USDC_MINT);
+    case "get-trigger":
+      return client.getTrigger(a[0] || "demo-round", Number(a[1] || 0));
+    case "release-trigger":
+      return client.releaseOnTrigger(a[0] || "demo-round", Number(a[1] || 0), {
+        observedValue: Number(a[2]),
+        observationDate: Number(a[3]),
+        dataHash: a[4],
+      });
     case "help":
     case "--help":
       return HELP;
@@ -444,4 +676,16 @@ module.exports = {
   toDonorHashBytes,
   buildMockTx,
   DEFAULT_TRANCHES,
+  deriveTriggerPda,
+  deriveAssociatedTokenAccount,
+  buildCreateAtaIdempotentIx,
+  buildSplTransferIx,
+  toFixedPoint,
+  metricId,
+  toDataHashBytes,
+  METRICS,
+  VALUE_SCALE,
+  TOKEN_PROGRAM_ID,
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  DEVNET_USDC_MINT,
 };

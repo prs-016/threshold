@@ -198,6 +198,12 @@ class Settings(BaseSettings):
     # POST /ngos/register: max requests per client IP per hour (0 disables).
     ngo_register_rate_limit: int = 5
 
+    # ── Parametric payouts (services/oracle.py, routers/triggers.py) ───────
+    # Signer for release_on_trigger: a JSON array of 64 ints or a base58 secret
+    # key. Empty: crossings are only recorded as "would_release". Releases are
+    # sent only when SOLANA_RPC_URL is a devnet host.
+    oracle_keypair: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         parsed = [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]

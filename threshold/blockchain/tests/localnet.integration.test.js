@@ -68,3 +68,73 @@ test("full funding round lifecycle on localnet", { skip }, async () => {
   assert.equal(state.progressReports, 2);
   assert.equal(state.postScore, 72);
 });
+
+// Parametric trigger on localnet: a throwaway 6-decimal mint stands in for
+// devnet USDC. Needs `anchor test` like the test above.
+test("trigger releases the escrowed tranche once, at or above the threshold", { skip }, async () => {
+  const crypto = require("crypto");
+  const { SystemProgram, Transaction, TransactionInstruction } = require("@solana/web3.js");
+  const {
+    TOKEN_PROGRAM_ID, buildCreateAtaIdempotentIx, deriveAssociatedTokenAccount, toFixedPoint,
+  } = require("../client/interact");
+
+  const secret = JSON.parse(fs.readFileSync(process.env.ANCHOR_WALLET, "utf8"));
+  const wallet = Keypair.fromSecretKey(Uint8Array.from(secret));
+  const c = new ThresholdFundClient({ mode: "devnet", rpcUrl: RPC, programId: programId(), wallet });
+  const conn = c.connection;
+  const send = (ixs, signers = []) => c.program().provider.sendAndConfirm(new Transaction().add(...ixs), signers);
+
+  // Mint (InitializeMint2 = 20) and 10 tokens to the wallet (MintTo = 7).
+  const mint = Keypair.generate();
+  const rent = await conn.getMinimumBalanceForRentExemption(82);
+  const u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
+  await send([
+    SystemProgram.createAccount({ fromPubkey: wallet.publicKey, newAccountPubkey: mint.publicKey, lamports: rent, space: 82, programId: TOKEN_PROGRAM_ID }),
+    new TransactionInstruction({
+      programId: TOKEN_PROGRAM_ID,
+      keys: [{ pubkey: mint.publicKey, isSigner: false, isWritable: true }],
+      data: Buffer.concat([Buffer.from([20, 6]), wallet.publicKey.toBuffer(), Buffer.from([0])]),
+    }),
+    buildCreateAtaIdempotentIx(wallet.publicKey, wallet.publicKey, mint.publicKey),
+  ], [mint]);
+  const walletAta = deriveAssociatedTokenAccount(wallet.publicKey, mint.publicKey);
+  await send([new TransactionInstruction({
+    programId: TOKEN_PROGRAM_ID,
+    keys: [
+      { pubkey: mint.publicKey, isSigner: false, isWritable: true },
+      { pubkey: walletAta, isSigner: false, isWritable: true },
+      { pubkey: wallet.publicKey, isSigner: true, isWritable: false },
+    ],
+    data: Buffer.concat([Buffer.from([7]), u64(10_000_000)]),
+  })]);
+
+  const now = Math.floor(Date.now() / 1000);
+  const round = await c.initializeRound("great_barrier_reef", 1000, now + 3600, [Keypair.generate().publicKey.toBase58()]);
+  const ngo = Keypair.generate().publicKey.toBase58();
+  const set = await c.setTrigger(round.roundPda, {
+    triggerIndex: 0, metric: "dhw", threshold: 8, trancheAmount: 4_000_000n, mint: mint.publicKey.toBase58(), ngoWallet: ngo,
+  });
+  assert.equal(set.status, "confirmed");
+  await expectProgramError(
+    c.setTrigger(round.roundPda, { triggerIndex: 4, threshold: 8, trancheAmount: 1n, mint: mint.publicKey.toBase58(), ngoWallet: ngo }),
+    "InvalidTriggerIndex"
+  );
+
+  const hash = crypto.createHash("sha256").update("readings").digest("hex");
+  const obs = { observationDate: now - 60, dataHash: hash };
+  await expectProgramError(c.releaseOnTrigger(round.roundPda, 0, { ...obs, observedValue: 9 }), "InvalidTokenAccount|AccountNotInitialized");
+  await c.fundEscrow(round.roundPda, 0, 3_000_000n, mint.publicKey.toBase58());
+  await expectProgramError(c.releaseOnTrigger(round.roundPda, 0, { ...obs, observedValue: 7.99 }), "BelowThreshold");
+  await expectProgramError(c.releaseOnTrigger(round.roundPda, 0, { ...obs, observedValue: 9 }), "InsufficientEscrow");
+  await c.fundEscrow(round.roundPda, 0, 1_000_000n, mint.publicKey.toBase58());
+  const rel = await c.releaseOnTrigger(round.roundPda, 0, { ...obs, observedValue: 8 });
+  assert.equal(rel.status, "confirmed");
+  const paid = await conn.getTokenAccountBalance(deriveAssociatedTokenAccount(ngo, mint.publicKey));
+  assert.equal(paid.value.amount, "4000000");
+  await expectProgramError(c.releaseOnTrigger(round.roundPda, 0, { ...obs, observedValue: 9 }), "TriggerAlreadyReleased");
+
+  const t = await c.getTrigger(round.roundPda, 0);
+  assert.equal(t.released, true);
+  assert.equal(t.observedValue, toFixedPoint(8).toString());
+  assert.equal(t.dataHash, hash);
+});

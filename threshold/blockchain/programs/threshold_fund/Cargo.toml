@@ -1,7 +1,7 @@
 [package]
 name = "threshold_fund"
-version = "0.2.0"
-description = "THRESHOLD climate funding rounds: contributions, milestone tranches and impact records on Solana"
+version = "0.3.0"
+description = "THRESHOLD climate funding rounds: contributions, milestone tranches, parametric triggers and impact records on Solana"
 edition = "2021"
 license = "MIT"
 publish = false

@@ -2,9 +2,9 @@
   "address": "Fg6PaFpoGXkYsidMpWxTWqkZUNkqYt6M8oR9P4K6qS11",
   "metadata": {
     "name": "threshold_fund",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "spec": "0.1.0",
-    "description": "THRESHOLD climate funding rounds: contributions, milestone tranches and impact records on Solana"
+    "description": "THRESHOLD climate funding rounds: contributions, milestone tranches, parametric triggers and impact records on Solana"
   },
   "instructions": [
     {
@@ -265,6 +265,150 @@
       ]
     },
     {
+      "name": "release_on_trigger",
+      "docs": [
+        "Signed by the trigger's oracle authority. Checks the observation against",
+        "the trigger (see logic::check_trigger_release), then moves the tranche",
+        "from the escrow to the NGO's token account and records the observation."
+      ],
+      "discriminator": [
+        0,
+        175,
+        111,
+        9,
+        112,
+        252,
+        197,
+        122
+      ],
+      "accounts": [
+        {
+          "name": "funding_round",
+          "relations": [
+            "trigger"
+          ]
+        },
+        {
+          "name": "trigger",
+          "writable": true
+        },
+        {
+          "name": "oracle_authority",
+          "signer": true,
+          "relations": [
+            "trigger"
+          ]
+        },
+        {
+          "name": "escrow",
+          "docs": [
+            "SPL Token account owned by the trigger PDA, in the trigger's mint."
+          ],
+          "writable": true
+        },
+        {
+          "name": "ngo_token_account",
+          "docs": [
+            "SPL Token account owned by the trigger's ngo_wallet, in the trigger's mint."
+          ],
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "observed_value",
+          "type": "i64"
+        },
+        {
+          "name": "observation_date",
+          "type": "i64"
+        },
+        {
+          "name": "data_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_trigger",
+      "docs": [
+        "Adds a parametric trigger to a round: when `metric_id` reaches",
+        "`threshold` (fixed point, two decimals), `tranche_amount` base units of",
+        "`mint` go from the trigger's escrow to `ngo_wallet`. Only the round's",
+        "authority can add one; a trigger cannot be changed once set."
+      ],
+      "discriminator": [
+        136,
+        163,
+        123,
+        35,
+        241,
+        129,
+        143,
+        95
+      ],
+      "accounts": [
+        {
+          "name": "funding_round"
+        },
+        {
+          "name": "trigger",
+          "writable": true
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "funding_round"
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "trigger_index",
+          "type": "u8"
+        },
+        {
+          "name": "metric_id",
+          "type": "u8"
+        },
+        {
+          "name": "threshold",
+          "type": "i64"
+        },
+        {
+          "name": "tranche_amount",
+          "type": "u64"
+        },
+        {
+          "name": "mint",
+          "type": "pubkey"
+        },
+        {
+          "name": "ngo_wallet",
+          "type": "pubkey"
+        },
+        {
+          "name": "oracle_authority",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
       "name": "submit_progress_report",
       "discriminator": [
         49,
@@ -322,6 +466,19 @@
         185,
         180,
         4
+      ]
+    },
+    {
+      "name": "RoundTrigger",
+      "discriminator": [
+        200,
+        69,
+        123,
+        255,
+        55,
+        37,
+        156,
+        14
       ]
     }
   ],
@@ -389,6 +546,32 @@
         254,
         72,
         230
+      ]
+    },
+    {
+      "name": "TriggerReleased",
+      "discriminator": [
+        209,
+        253,
+        69,
+        3,
+        192,
+        156,
+        83,
+        180
+      ]
+    },
+    {
+      "name": "TriggerSet",
+      "discriminator": [
+        93,
+        183,
+        201,
+        135,
+        69,
+        83,
+        132,
+        101
       ]
     }
   ],
@@ -522,6 +705,91 @@
       "code": 6025,
       "name": "NoTrancheReleased",
       "msg": "Impact can only be recorded after a tranche has been released."
+    },
+    {
+      "code": 6026,
+      "name": "InvalidTriggerIndex",
+      "msg": "The trigger index is out of range."
+    },
+    {
+      "code": 6027,
+      "name": "InvalidMetric",
+      "msg": "Unknown trigger metric id."
+    },
+    {
+      "code": 6028,
+      "name": "InvalidTriggerAmount",
+      "msg": "The trigger tranche amount must be greater than zero."
+    },
+    {
+      "code": 6029,
+      "name": "InvalidMint",
+      "msg": "The default public key is not a valid mint."
+    },
+    {
+      "code": 6030,
+      "name": "InvalidNgoWallet",
+      "msg": "The NGO payout wallet is not valid."
+    },
+    {
+      "code": 6031,
+      "name": "InvalidOracleAuthority",
+      "msg": "The default public key is not a valid oracle authority."
+    },
+    {
+      "code": 6032,
+      "name": "TriggerAlreadyReleased",
+      "msg": "This trigger's tranche was already released."
+    },
+    {
+      "code": 6033,
+      "name": "ObservationInFuture",
+      "msg": "The observation date is in the future."
+    },
+    {
+      "code": 6034,
+      "name": "ObservationBeforeTrigger",
+      "msg": "The observation is from before the trigger was set."
+    },
+    {
+      "code": 6035,
+      "name": "BelowThreshold",
+      "msg": "The observed value is below the trigger threshold."
+    },
+    {
+      "code": 6036,
+      "name": "InsufficientEscrow",
+      "msg": "The escrow does not hold the tranche amount."
+    },
+    {
+      "code": 6037,
+      "name": "InvalidTokenAccount",
+      "msg": "Expected an initialized SPL Token account."
+    },
+    {
+      "code": 6038,
+      "name": "EscrowMintMismatch",
+      "msg": "The escrow token account is not in the trigger's mint."
+    },
+    {
+      "code": 6039,
+      "name": "EscrowOwnerMismatch",
+      "msg": "The escrow token account is not owned by the trigger."
+    },
+    {
+      "code": 6040,
+      "name": "DestinationMintMismatch",
+      "msg": "The NGO token account is not in the trigger's mint."
+    },
+    {
+      "code": 6041,
+      "name": "DestinationOwnerMismatch",
+      "msg": "The NGO token account does not belong to the trigger's NGO wallet."
+    },
+    {
+      "code": 6042,
+      "name": "InvalidTokenProgram",
+      "msg": "The token program must be the SPL Token program."
     }
   ],
   "types": [
@@ -776,6 +1044,95 @@
       }
     },
     {
+      "name": "RoundTrigger",
+      "docs": [
+        "A parametric trigger on a funding round (PDA: [\"trigger\", round, [index]]).",
+        "The PDA also owns the escrow token account that holds the tranche."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "funding_round",
+            "type": "pubkey"
+          },
+          {
+            "name": "trigger_index",
+            "type": "u8"
+          },
+          {
+            "name": "metric_id",
+            "docs": [
+              "0 = degree heating weeks, 1 = THRESHOLD score, 2 = SST anomaly, 3 = bleaching alert level."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "threshold",
+            "docs": [
+              "Fixed point, two decimals (8.00 -> 800)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "tranche_amount",
+            "docs": [
+              "Base units of `mint` paid on release."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "ngo_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "oracle_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "set_at",
+            "type": "i64"
+          },
+          {
+            "name": "released",
+            "type": "bool"
+          },
+          {
+            "name": "released_at",
+            "type": "i64"
+          },
+          {
+            "name": "observed_value",
+            "docs": [
+              "The observation that released the tranche (zero until then)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "observation_date",
+            "type": "i64"
+          },
+          {
+            "name": "data_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "TrancheDisbursed",
       "type": {
         "kind": "struct",
@@ -799,6 +1156,107 @@
                 "name": "RoundStatus"
               }
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "TriggerReleased",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "round",
+            "type": "pubkey"
+          },
+          {
+            "name": "trigger",
+            "type": "pubkey"
+          },
+          {
+            "name": "trigger_index",
+            "type": "u8"
+          },
+          {
+            "name": "metric_id",
+            "type": "u8"
+          },
+          {
+            "name": "observed_value",
+            "type": "i64"
+          },
+          {
+            "name": "threshold",
+            "type": "i64"
+          },
+          {
+            "name": "observation_date",
+            "type": "i64"
+          },
+          {
+            "name": "data_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "ngo_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "ngo_token_account",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TriggerSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "round",
+            "type": "pubkey"
+          },
+          {
+            "name": "trigger",
+            "type": "pubkey"
+          },
+          {
+            "name": "trigger_index",
+            "type": "u8"
+          },
+          {
+            "name": "metric_id",
+            "type": "u8"
+          },
+          {
+            "name": "threshold",
+            "type": "i64"
+          },
+          {
+            "name": "tranche_amount",
+            "type": "u64"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "ngo_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "oracle_authority",
+            "type": "pubkey"
           }
         ]
       }

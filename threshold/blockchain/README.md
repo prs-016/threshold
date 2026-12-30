@@ -14,6 +14,8 @@ Node client that the rest of the app can call.
 | `disburse_tranche(tranche_index)` | round authority | tranches go out strictly in order 0, 1, 2; tranche 0 needs `Funded`; tranches 1 and 2 need `Deploying` and a progress report filed after the previous tranche. The last tranche closes the round |
 | `submit_progress_report(hash)` | round authority | only while `Deploying`; one report per released tranche; hash is 1-64 ASCII letters/digits (a hex SHA-256 or an IPFS CID) |
 | `record_impact(pre_score, post_score)` | round authority | scores 0-100; at least one tranche released |
+| `set_trigger(trigger_index, metric_id, threshold, tranche_amount, mint, ngo_wallet, oracle_authority)` | round authority | index 0-3; metric id 0-3; tranche > 0; non-default mint, NGO wallet and oracle; the NGO wallet is not the trigger itself. Cannot be changed afterwards |
+| `release_on_trigger(observed_value, observation_date, data_hash)` | the trigger's oracle authority | not released before; observation not in the future and not before the day the trigger was set; value >= threshold; escrow (owned by the trigger PDA, trigger's mint) holds the tranche; destination is the NGO wallet's token account in the same mint. Then transfers the tranche (SPL Token CPI) |
 
 Status flow: `Open -> Funded -> Deploying -> Closed`.
 
@@ -21,13 +23,18 @@ Accounts are PDAs:
 
 - round: `["round", authority, round_id (u64 LE)]`
 - contribution: `["contribution", round, contribution_id (u64 LE)]`
+- trigger: `["trigger", round, [trigger_index]]` (also the owner of its escrow token account)
 
 Each instruction emits an event (`RoundInitialized`, `ContributionRecorded`,
 `ProgressReportSubmitted`, `TrancheDisbursed` with the tranche amount,
-`ImpactRecorded`) so an indexer can rebuild history from transaction logs.
+`ImpactRecorded`, `TriggerSet`, `TriggerReleased` with the observed value,
+date and data hash) so an indexer can rebuild history from transaction logs.
 
-The program records money movements; it does not hold funds. Contributions are
-collected off chain (card payments) and the authority mirrors them on chain.
+The milestone flow records money movements; it does not hold funds.
+Contributions are collected off chain (card payments) and the authority mirrors
+them on chain. Parametric triggers are the exception: their tranche sits in an
+SPL Token escrow (devnet USDC) owned by the trigger PDA until the oracle
+releases it (see `../docs/triggers.rst`).
 Donors are stored only as a 32-byte hash.
 
 All rules live in `programs/threshold_fund/src/logic.rs` as plain Rust
@@ -42,6 +49,7 @@ idl/threshold_fund.json    IDL generated from the program (used by the Node clie
 client/interact.js         ThresholdFundClient + CLI (mock or devnet)
 client/deploy.js           Environment / deployment checks
 tests/client.test.js       Offline Node tests (mock outputs, IDL, instruction encoding)
+tests/triggers.test.js     Offline Node tests for the trigger builders, PDAs and token instructions
 tests/localnet.integration.test.js   Full lifecycle against a local validator (runs under `anchor test`)
 ```
 

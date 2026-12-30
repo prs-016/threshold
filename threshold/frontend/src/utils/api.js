@@ -114,3 +114,5 @@ api.getBriefsLatest = () => request("/api/v1/briefs/latest");
 api.getRegionBriefLatest = (id) => request(`/api/v1/briefs/regions/${encodeURIComponent(id)}/latest`);
 api.getRegionBriefs = (id, limit = 12) =>
   request(`/api/v1/briefs/regions/${encodeURIComponent(id)}?limit=${encodeURIComponent(limit)}`);
+// Parametric payouts: a round's triggers, latest readings and check history.
+api.getRoundTriggers = (roundId) => request(`/api/v1/triggers/rounds/${encodeURIComponent(roundId)}`);
