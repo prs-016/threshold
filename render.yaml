@@ -67,6 +67,15 @@ services:
         value: "1"
       - key: CONTRIBUTE_RATE_LIMIT
         value: "5"
+      # Threshold alerts. Sending stays off until you set ALERTS_SEND_ENABLED=1.
+      - key: ALERTS_SEND_ENABLED
+        value: "0"
+      # HMAC key for the X-Threshold-Signature header on alert webhooks.
+      - key: ALERTS_WEBHOOK_SECRET
+        sync: false
+      # Frontend URL used for the region link in alerts, e.g. https://threshold.vercel.app
+      - key: ALERTS_APP_URL
+        sync: false
   # Alternative to Vercel: host the frontend as a free Render static site.
   # Uncomment, then set VITE_API_URL to the backend's onrender.com URL.
   # - type: web

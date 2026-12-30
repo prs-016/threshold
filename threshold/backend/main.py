@@ -144,3 +144,7 @@ app.include_router(
 app.include_router(admin.router, prefix=f"{settings.api_v1_str}/admin", tags=["admin"])
 app.include_router(tsunamis.router, prefix=f"{settings.api_v1_str}/tsunamis", tags=["tsunamis"])
 app.include_router(tour.router, prefix=f"{settings.api_v1_str}/tour", tags=["tour"])
+
+from routers import alerts as alerts_router  # noqa: E402
+
+app.include_router(alerts_router.router, prefix=f"{settings.api_v1_str}/alerts", tags=["alerts"])

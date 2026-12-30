@@ -97,6 +97,30 @@ class Settings(BaseSettings):
     snowflake_schema: str = "PUBLIC"
     snowflake_warehouse: str = ""
 
+    # ── Threshold alerts (routers/alerts.py, services/alerts.py) ───────────
+    # Deliver alerts (webhook POSTs and alert emails). Off by default: matching
+    # crossings are only logged as "would send".
+    alerts_send_enabled: bool = False
+    # HMAC-SHA256 key for the X-Threshold-Signature header on webhook POSTs.
+    # Webhooks are never sent without it.
+    alerts_webhook_secret: str = ""
+    # POST /alerts/subscribe: max requests per client IP per hour (0 disables).
+    alerts_subscribe_rate_limit: int = 10
+    # Minimum hours between two alerts to the same subscription.
+    alerts_cooldown_hours: float = 24.0
+    # Public frontend URL used for the region link in alerts (empty = no link).
+    alerts_app_url: str = ""
+    # Public API URL used for verify/unsubscribe links (empty = the URL the
+    # subscribe request came in on).
+    alerts_public_api_url: str = ""
+    # SMTP for email alerts. Email alerts are off unless SMTP_HOST and
+    # ALERTS_FROM_EMAIL are set.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    alerts_from_email: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         parsed = [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]

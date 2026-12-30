@@ -11,6 +11,7 @@ import FundingIntelligence from "./FundingIntelligence";
 import NewsFeed from "./NewsFeed";
 import StressSignalDashboard from "./StressSignalDashboard";
 import ThresholdScoreBreakdown from "./ThresholdScoreBreakdown";
+import AlertSignup from "../Alerts/AlertSignup";
 
 export default function RegionBrief({
   regionId,
@@ -84,6 +85,7 @@ export default function RegionBrief({
               </p>
             )}
             <DataProvenance region={region} className="mt-3" />
+            <AlertSignup regionId={region.id ?? regionId} regionName={region.name} className="mt-4" />
           </div>
           <div className="rounded-[24px] border border-white/10 bg-black/20 px-5 py-4 text-right">
             <div className="text-xs uppercase tracking-[0.2em] text-grey-mid">{loading ? "Syncing" : brief.source}</div>

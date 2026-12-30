@@ -198,6 +198,17 @@ def store_all(engine: Engine, data: Collected, source_prefix: str = "") -> dict:
     return summary
 
 
+def _evaluate_alerts(engine: Engine) -> dict:
+    """Threshold-crossing alerts after the rescore (services/alerts.py). Never raises."""
+    try:
+        from services.alerts import evaluate_alerts
+
+        return evaluate_alerts(engine)
+    except Exception as exc:
+        logger.error("Alert evaluation failed: %s", exc)
+        return {"error": type(exc).__name__}
+
+
 _lock = threading.Lock()
 
 
@@ -229,6 +240,7 @@ def run_ingestion(
         from score_pipeline import run_score_update
 
         score = run_score_update(engine)
+        alerts = _evaluate_alerts(engine)
         measured = sum(summary.get(s, {}).get("rows", 0) for s in (crw.SOURCE, open_meteo.SOURCE))
         if measured > 0:
             set_app_meta(engine, "last_data_refresh", data.fetched_at)
@@ -239,6 +251,7 @@ def run_ingestion(
             "seconds": round(time.monotonic() - started, 1),
             "sources": summary,
             "score_update": score,
+            "alerts": alerts,
         }
     finally:
         _lock.release()

@@ -76,4 +76,6 @@ export const api = {
   getDataSources: () => request("/api/v1/admin/data-sources"),
   riskQuick: (lat, lon) => post("/api/v1/risk-assessment/quick", { lat, lon }),
   riskEnrich: (lat, lon) => post("/api/v1/risk-assessment/enrich", { lat, lon }),
+  getAlertsStatus: () => request("/api/v1/alerts/status"),
+  subscribeAlerts: (payload) => post("/api/v1/alerts/subscribe", payload),
 };

@@ -261,6 +261,48 @@ _TABLES = (
         PRIMARY KEY (region_id, date)
     )
     """,
+    # Threshold alerts: who asked to be told when a region crosses their score.
+    # region_id is a region id or "all". Tokens are random URL-safe strings.
+    """
+    CREATE TABLE IF NOT EXISTS alert_subscriptions (
+        id TEXT PRIMARY KEY,
+        region_id TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        target TEXT NOT NULL,
+        threshold REAL NOT NULL DEFAULT 7.0,
+        created_at TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 0,
+        verify_token TEXT NOT NULL,
+        verified INTEGER NOT NULL DEFAULT 0,
+        last_notified_at TEXT,
+        unsubscribe_token TEXT NOT NULL,
+        link_base TEXT
+    )
+    """,
+    # Last non-null region score seen by the alert evaluator.
+    """
+    CREATE TABLE IF NOT EXISTS alert_state (
+        region_id TEXT PRIMARY KEY,
+        last_score REAL,
+        data_as_of TEXT,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    # One row per alert decision: sent, failed, would_send or skipped_cooldown.
+    """
+    CREATE TABLE IF NOT EXISTS alert_events (
+        id TEXT PRIMARY KEY,
+        subscription_id TEXT NOT NULL,
+        region_id TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        score REAL,
+        previous_score REAL,
+        threshold REAL,
+        status TEXT NOT NULL,
+        detail TEXT,
+        created_at TEXT NOT NULL
+    )
+    """,
 )
 
 # (table, column, SQL type) added to older databases. All nullable.
