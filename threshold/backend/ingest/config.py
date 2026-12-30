@@ -28,9 +28,9 @@ CRW_STATIONS: dict[str, list[str]] = {
     "coral_triangle": ["sulawesi", "west_papua"],              # GUESS
     "mekong_delta": ["southern_vietnam"],                      # GUESS
     "arabian_sea": ["lakshadweep", "maldives"],                # GUESS
-    "bengal_bay": ["andaman_islands"],                         # GUESS
+    "bengal_bay": ["andaman", "great_nicobar"],                # checked on CRW data page Dec 2026
     "california_current": [],
-    "gulf_of_mexico": ["flower_garden_banks"],                 # GUESS
+    "gulf_of_mexico": ["flower_garden"],                       # checked on CRW data page Dec 2026
     "baltic_sea": [],
 }
 

@@ -81,19 +81,25 @@ def main(argv: list[str] | None = None) -> int:
     return 1 if failed else 0
 
 
+CRW_VS_DATA_PAGE = "https://coralreefwatch.noaa.gov/product/vs/data.php"
+
+
 def find_crw_stations(words: list[str]) -> int:
-    """Print station file names from CRW's data folder listing that match any word."""
+    """Print CRW station file names that match any word.
+
+    The data folder has no directory listing, so the names come from CRW's
+    station data page, which links every station's ``data/<name>.txt`` file.
+    """
     import re
 
-    from ingest.config import CRW_VS_BASE_URL
-
     with make_client() as client:
-        response = client.get(CRW_VS_BASE_URL)
+        response = client.get(CRW_VS_DATA_PAGE)
     if response.status_code != 200:
-        print(f"CRW listing answered HTTP {response.status_code}; open {CRW_VS_BASE_URL} in a browser instead")
+        print(f"CRW station page answered HTTP {response.status_code}: {CRW_VS_DATA_PAGE}")
         return 1
-    names = sorted(set(re.findall(r'href="([A-Za-z0-9_\-]+)\.txt"', response.text)))
-    print(f"{len(names)} station files in the CRW listing")
+    names = sorted(set(re.findall(r'data/([A-Za-z0-9_\-]+)\.txt', response.text)))
+    print(f"{len(names)} station files linked from {CRW_VS_DATA_PAGE}")
+    print("ALL: " + ", ".join(names))
     for word in words:
         hits = [n for n in names if word in n.lower()]
         print(f"== {word}: {', '.join(hits) if hits else 'no match'}")

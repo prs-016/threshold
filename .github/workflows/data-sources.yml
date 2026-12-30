@@ -27,6 +27,7 @@ jobs:
           cache-dependency-path: threshold/backend/requirements.txt
       - run: pip install -r requirements.txt
       - name: List Coral Reef Watch station files for the regions
-        run: python ../scripts/check_sources.py --find-crw-stations "barrier,reef,sulawesi,celebes,indonesia,papua,vietnam,andaman,nicobar,bengal,lakshadweep,maldives,flower,gulf,mexico,texas,florida"
+        continue-on-error: true
+        run: python ../scripts/check_sources.py --find-crw-stations "barrier,gbr,reef,queensland,coral_sea,australia,sulawesi,celebes,indonesia,papua,vietnam,andaman,nicobar,bengal,lakshadweep,maldives,flower,gulf,mexico,texas,florida"
       - name: Fetch and parse every source
         run: python ../scripts/check_sources.py
