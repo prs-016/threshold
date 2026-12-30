@@ -1,14 +1,18 @@
 import { Activity, Database } from "lucide-react";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import { DataSourcesHud } from "../components/DataSources";
 import RiskCard from "../components/RiskCard/RiskCard";
 import WarRoomGlobe from "../components/Globe/WarRoomGlobe";
 import GlobeRegionList from "../components/Globe/GlobeRegionList";
+import MapDetailPanel from "../components/Globe/MapDetailPanel";
+import MapLayerPanel from "../components/Globe/MapLayerPanel";
+import useMapLayers from "../hooks/useMapLayers";
 import { useRegions } from "../hooks";
 import { useRiskAssessment } from "../hooks/useRiskAssessment";
 import { api } from "../utils/api";
 import { formatScore, isNum } from "../utils/format";
+import { buildMapPoints, defaultVisibility, regionsOnHistoryDay } from "../utils/mapLayers";
 
 /** Highest-scoring region; regions with no data (null score) never count. */
 export function mostCritical(regions) {
@@ -21,6 +25,37 @@ export default function Home() {
   const { regions } = useRegions();
   const { quick, enrich, loadingQuick, loadingEnrich, assess, clear } = useRiskAssessment();
   const [dataSources, setDataSources] = useState(null);
+  const map = useMapLayers();
+  const [visible, setVisible] = useState({});
+  const [selected, setSelected] = useState(null);
+  const [historyDate, setHistoryDate] = useState(null);
+  const [historyDay, setHistoryDay] = useState(null);
+
+  useEffect(() => { setVisible(defaultVisibility(map.layers)); }, [map.layers]);
+
+  // Score history day for the slider (null = live scores).
+  useEffect(() => {
+    if (!historyDate) { setHistoryDay(null); return undefined; }
+    let active = true;
+    api.getMapHistory(historyDate)
+      .then((d) => { if (active) setHistoryDay(d && Array.isArray(d.regions) ? d : { date: historyDate, regions: [], error: true }); })
+      .catch(() => { if (active) setHistoryDay({ date: historyDate, regions: [], error: true }); });
+    return () => { active = false; };
+  }, [historyDate]);
+
+  const mapPoints = useMemo(
+    () => (map.status === "ok" ? buildMapPoints(map.layers, visible) : undefined),
+    [map.status, map.layers, visible]
+  );
+  // Region rings: hidden with the regions layer; on a history day they show that day's stored scores.
+  const globeRegions = useMemo(() => {
+    if (map.status === "ok" && visible.regions === false) return [];
+    if (historyDate && historyDay?.date === historyDate && !historyDay.error) return regionsOnHistoryDay(regions, historyDay);
+    return regions;
+  }, [map.status, visible.regions, historyDate, historyDay, regions]);
+
+  const toggleLayer = useCallback((id, on) => setVisible((v) => ({ ...v, [id]: on })), []);
+  const closeDetails = useCallback(() => setSelected(null), []);
 
   useEffect(() => {
     let active = true;
@@ -54,8 +89,10 @@ export default function Home() {
       {/* ── 3D Globe ── */}
       <div className="absolute inset-0 z-10">
         <WarRoomGlobe
-          regions={regions}
+          regions={globeRegions}
           onAssess={handleAssess}
+          mapPoints={mapPoints}
+          onFeatureClick={setSelected}
         />
       </div>
 
@@ -134,6 +171,22 @@ export default function Home() {
             </div>
           )}
         </div>
+      </div>
+
+      {/* ── Map layers, legend, history slider and the clicked item's details ── */}
+      <div className="pointer-events-none absolute bottom-36 right-6 top-60 z-30 flex w-80 max-w-[calc(100vw-3rem)] flex-col gap-3 overflow-y-auto">
+        <MapLayerPanel
+          status={map.status}
+          layers={map.layers}
+          skipped={map.skipped}
+          visible={visible}
+          onToggle={toggleLayer}
+          onSelect={setSelected}
+          history={map.history}
+          historyDay={historyDay}
+          onHistoryDay={setHistoryDate}
+        />
+        <MapDetailPanel feature={selected} onClose={closeDetails} />
       </div>
 
       {/* ── Click instruction hint (fades once card appears) ── */}

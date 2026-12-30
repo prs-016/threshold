@@ -107,6 +107,9 @@ export const api = {
   getMatchingPool: (id) => request(`/api/v1/matching/pools/${encodeURIComponent(id)}`),
   getMatchingQuote: (roundId, amountUsd) =>
     request(`/api/v1/matching/quote?round_id=${encodeURIComponent(roundId)}&amount_usd=${encodeURIComponent(amountUsd)}`),
+  // Map: every layer on the globe in one payload, and region scores on one history day.
+  getMapLayers: () => request("/api/v1/map/layers"),
+  getMapHistory: (day) => request(`/api/v1/map/history?date=${encodeURIComponent(day)}`),
 };
 
 // Weekly region briefs (stored per ISO week; written by Gemini from cited facts, or from a template).

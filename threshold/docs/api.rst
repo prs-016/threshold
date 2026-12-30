@@ -258,3 +258,17 @@ See :doc:`triggers`. Devnet only; nothing is sent without ``ORACLE_KEYPAIR``.
   send ``set_trigger`` (devnet, ``SOLANA_KEYPAIR``). Idempotent.
 - ``POST /api/v1/admin/triggers/check`` (**admin**): run the oracle now. It
   also runs after every ingestion run (``triggers`` in the ingestion result).
+
+Map
+---
+
+See :doc:`map`. Public and read-only.
+
+- ``GET /api/v1/map/layers``: every map layer in one GeoJSON-like payload
+  (regions, Coral Reef Watch stations, open funding rounds, active alerts,
+  recent paid donations, ocean readings, past bleaching events, and the
+  optional verified NGOs and matching pools). Cached for
+  ``MAP_LAYERS_CACHE_SECONDS`` (default 60).
+- ``GET /api/v1/map/history?date=YYYY-MM-DD``: each region's stored
+  ``region_history`` row on that day (nulls where there is none); without
+  ``date``, only the stored range.

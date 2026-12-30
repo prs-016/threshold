@@ -586,6 +586,33 @@ transaction.
 
 More: [threshold/docs/triggers.rst](threshold/docs/triggers.rst).
 
+## The map
+
+The Home page globe shows everything THRESHOLD stores that has a place: region
+scores (with alert level and 30-day trend), the NOAA Coral Reef Watch stations
+behind them (each with its latest Degree Heating Weeks and alert level),
+open funding rounds, active alerts, the latest paid donations (amount and time
+only, never a wallet or email), ocean readings (SST, chlorophyll-a, oxygen,
+nitrate, each with its own date) and the past bleaching events from
+[`threshold/data/backtest_events.json`](threshold/data/backtest_events.json).
+Verified NGOs and matching pools appear as soon as those features' tables or
+services exist; until then the panel lists them as "Not installed yet".
+
+- A **Map layers** panel switches each layer on and off and has a legend. Its
+  item lists are the keyboard and screen reader route to every point.
+- Clicking a point (or a list entry) opens a details panel with the item's
+  source and date and links to its region, funding round, receipt or source.
+- When the backtest's `region_history` is stored, a **score history** slider
+  shows each region's stored score on any day.
+- Missing values read "No data". If the API is down the panel says so and the
+  globe still starts.
+
+Endpoints: `GET /api/v1/map/layers` (one GeoJSON-like payload; every feature
+has `source` and `date`; cached `MAP_LAYERS_CACHE_SECONDS`, default 60) and
+`GET /api/v1/map/history?date=YYYY-MM-DD`. Each CRW ingestion also keeps the
+newest reading and polygon centre of every station in `crw_station_latest`.
+More: [threshold/docs/map.rst](threshold/docs/map.rst).
+
 ## Credits
 
 - **Prakhar Shah**: project lead and maintainer.

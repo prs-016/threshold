@@ -135,3 +135,45 @@ def combine_stations(rows: list[dict]) -> list[dict]:
         merged["baa"] = max(baas) if baas else None
         out.append(merged)
     return out
+
+
+# ── Station metadata (name and polygon centre) ─────────────────────────────
+# The station files start with label lines such as "Name:", "Polygon Middle
+# Longitude:" and "Polygon Middle Latitude:", each followed by its value on
+# the same line or the next non-empty one. Anything not found stays None.
+_META_LABELS = {
+    "name": ("name",),
+    "lon": ("polygonmiddlelongitude", "polygoncenterlongitude", "polygoncentrelongitude", "longitude", "lon"),
+    "lat": ("polygonmiddlelatitude", "polygoncenterlatitude", "polygoncentrelatitude", "latitude", "lat"),
+}
+
+
+def parse_meta(content: str) -> dict:
+    """{"name", "lat", "lon"} from a station file's header block (before the data
+    header line). Values the file does not give are None; coordinates outside
+    the valid range are dropped, never guessed."""
+    out: dict = {"name": None, "lat": None, "lon": None}
+    lines = content.splitlines()
+    for i, line in enumerate(lines):
+        tokens = line.split()
+        if tokens and _norm(tokens[0]) in ("yyyy", "year", "yyyymmdd"):
+            break  # data header reached
+        if ":" not in line:
+            continue
+        label, _, rest = line.partition(":")
+        key = _norm(label)
+        field = next((f for f, names in _META_LABELS.items() if key in names), None)
+        if field is None or out[field] is not None:
+            continue
+        value = rest.strip()
+        if not value:
+            nxt = next((ln.strip() for ln in lines[i + 1:i + 3] if ln.strip()), "")
+            value = "" if ":" in nxt else nxt
+        if not value:
+            continue
+        if field == "name":
+            out["name"] = value[:200]
+        else:
+            limit = 90.0 if field == "lat" else 180.0
+            out[field] = to_float(value.split()[0], -limit, limit)
+    return out

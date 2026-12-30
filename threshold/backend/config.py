@@ -204,6 +204,10 @@ class Settings(BaseSettings):
     # sent only when SOLANA_RPC_URL is a devnet host.
     oracle_keypair: str = ""
 
+    # ── Map layers (routers/map.py, services/map_layers.py) ─────────────────
+    # Seconds GET /api/v1/map/layers keeps its payload in memory (0 = no cache).
+    map_layers_cache_seconds: int = 60
+
     @property
     def cors_origin_list(self) -> list[str]:
         parsed = [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]

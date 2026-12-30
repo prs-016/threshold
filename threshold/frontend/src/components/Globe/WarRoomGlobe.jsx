@@ -98,7 +98,17 @@ export function prefersReducedMotion(win = globalThis.window) {
   }
 }
 
-export default function WarRoomGlobe({ regions, onAssess }) {
+/** Globe tooltips are HTML: escape every stored string before it is shown. */
+export function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+/**
+ * mapPoints: points from GET /api/v1/map/layers (utils/mapLayers.buildMapPoints).
+ * While it is undefined (loading or API down) the older one-point-per-region
+ * bio overlay is shown instead. onFeatureClick gets the clicked point's feature.
+ */
+export default function WarRoomGlobe({ regions, onAssess, mapPoints, onFeatureClick }) {
   const globeRef     = useRef(null);
   const containerRef = useRef(null);
   const navigate     = useNavigate();
@@ -109,7 +119,9 @@ export default function WarRoomGlobe({ regions, onAssess }) {
   // Stable refs: handlers inside the one-time globe init always see latest values
   const onAssessRef  = useRef(onAssess);
   const navigateRef  = useRef(navigate);
+  const onFeatureClickRef = useRef(onFeatureClick);
   useEffect(() => { onAssessRef.current  = onAssess;  }, [onAssess]);
+  useEffect(() => { onFeatureClickRef.current = onFeatureClick; }, [onFeatureClick]);
   useEffect(() => { navigateRef.current  = navigate;  }, [navigate]);
 
   // Latest data ref: the init callback reads this after the globe is created.
@@ -206,10 +218,12 @@ export default function WarRoomGlobe({ regions, onAssess }) {
     pushRings(globe);
   }, [pushRings]);
 
+  const shownPoints = Array.isArray(mapPoints) ? mapPoints : bioPoints;
+
   useEffect(() => {
-    dataRef.current = { regionRings, tsunamis: allTsunamiRings, bioPoints };
+    dataRef.current = { regionRings, tsunamis: allTsunamiRings, bioPoints: shownPoints };
     pushStatic(globeRef.current);
-  }, [regionRings, allTsunamiRings, bioPoints, pushStatic]);
+  }, [regionRings, allTsunamiRings, shownPoints, pushStatic]);
 
   // ── Tsunami year animation (interval held in a ref-driven loop) ───────────
   useEffect(() => {
@@ -273,6 +287,8 @@ export default function WarRoomGlobe({ regions, onAssess }) {
         .pointRadius("radius")
         .pointAltitude(0.008)
         .pointsMerge(false)
+        .pointLabel((d) => escapeHtml(d?.label || d?.region_name || ""))
+        .onPointClick((p) => { if (p?.feature) onFeatureClickRef.current?.(p.feature); })
         // Labels
         .labelLat("lat")
         .labelLng("lng")

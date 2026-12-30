@@ -21,6 +21,7 @@ from config import settings
 from database import set_app_meta
 
 from . import calcofi, chlorophyll, co2, crw, gdelt, history, open_meteo, propublica, store
+from . import stations as crw_stations_store
 from .common import make_client, record_source, utc_now
 from .config import GDELT_QUERIES, GML_CO2_DAILY_URL, MARINE_POINTS, OPEN_METEO_URL, crw_stations
 
@@ -86,6 +87,7 @@ SOURCE_INFO = {
 class Collected:
     crw: list[dict] = field(default_factory=list)            # per-station daily rows
     crw_history: list[dict] = field(default_factory=list)    # full station files (backtest only)
+    crw_meta: dict[str, dict] = field(default_factory=dict)  # station -> name, lat, lon from its file header
     backtest: bool = False
     open_meteo: list[dict] = field(default_factory=list)
     co2: list[dict] = field(default_factory=list)
@@ -135,6 +137,7 @@ def collect(
                         if backtest:  # whole file, even when nothing is recent enough for the live table
                             out.crw_history.extend(crw.parse(content, region_id, station))
                         out.crw.extend(crw.parse(content, region_id, station, since=since))
+                        out.crw_meta[station] = crw.parse_meta(content)
                     except Exception as exc:
                         out.fail(crw.SOURCE, f"{station}: {_short(exc)}")
 
@@ -230,6 +233,10 @@ def store_all(engine: Engine, data: Collected, source_prefix: str = "") -> dict:
     if crw.SOURCE in data.attempted:
         n = store.write_crw(engine, data.crw, at)
         done(crw.SOURCE, n, n > 0)
+        try:  # per-station latest reading for the map; never fails the run
+            crw_stations_store.write_stations(engine, data.crw, data.crw_meta, at)
+        except Exception as exc:
+            logger.warning("CRW station table not updated: %s", exc)
         if data.backtest:
             n_hist = history.write_history(engine, data.crw_history, at)
             info = SOURCE_INFO["noaa_crw_history"]

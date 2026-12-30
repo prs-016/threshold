@@ -197,3 +197,7 @@ from routers import triggers as triggers_router  # noqa: E402  (parametric payou
 
 app.include_router(triggers_router.router, prefix=f"{settings.api_v1_str}/triggers", tags=["triggers"])
 app.include_router(triggers_router.admin_router, prefix=f"{settings.api_v1_str}/admin/triggers", tags=["triggers"])
+
+from routers import map as map_router  # noqa: E402  (everything on the globe)
+
+app.include_router(map_router.router, prefix=f"{settings.api_v1_str}/map", tags=["map"])
