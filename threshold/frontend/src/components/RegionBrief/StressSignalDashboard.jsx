@@ -10,9 +10,55 @@ const METRICS = [
   { key: "chlorophyll_anomaly", label: "Chlorophyll anomaly", color: "#8B5CF6" },
   { key: "co2_regional_ppm", label: "Regional CO₂ proxy", color: "#F1C40F" },
   { key: "nitrate_anomaly", label: "Nitrate anomaly", color: "#27AE60" },
+  { key: "chlorophyll_mg_m3", label: "Chlorophyll mg/m³", color: "#A78BFA" },
+  { key: "o2_ml_l", label: "O₂ ml/L (CalCOFI)", color: "#2DD4BF" },
+  { key: "nitrate_umol_l", label: "Nitrate µmol/L", color: "#4ADE80" },
   { key: "dhw_current", label: "Degree heating weeks", color: "#E74C3C" },
   { key: "conflict_index", label: "News-tone proxy", color: "#95A5A6" },
 ];
+
+// Raw ocean chemistry, measured on cruise or composite dates only.
+export const OCEAN_MEASUREMENTS = [
+  { key: "chlorophyll_mg_m3", label: "Chlorophyll-a", unit: "mg/m³", digits: 2, source: "NOAA CoastWatch satellite" },
+  { key: "o2_ml_l", label: "Dissolved O₂", unit: "ml/L", digits: 2, source: "CalCOFI bottles, 0-50 m" },
+  { key: "nitrate_umol_l", label: "Nitrate", unit: "µmol/L", digits: 2, source: "CalCOFI bottles, 0-50 m" },
+];
+
+/** Newest measured value of `key` and its date, or null. Never carried from another key. */
+export function latestMeasurement(rows, key) {
+  let best = null;
+  for (const row of rows) {
+    if (isNum(row[key]) && (best === null || String(row.date) > String(best.date))) {
+      best = { value: Number(row[key]), date: String(row.date).slice(0, 10) };
+    }
+  }
+  return best;
+}
+
+export function OceanChemistry({ rows = [] }) {
+  return (
+    <div className="mt-6 grid gap-3 sm:grid-cols-3" data-testid="ocean-chemistry">
+      {OCEAN_MEASUREMENTS.map((m) => {
+        const latest = latestMeasurement(rows, m.key);
+        return (
+          <div key={m.key} className="rounded-[20px] border border-grey-dark/70 bg-black/20 p-4" data-testid={`ocean-${m.key}`}>
+            <div className="text-xs uppercase tracking-[0.22em] text-grey-mid">{m.label}</div>
+            {latest ? (
+              <>
+                <div className="mt-2 font-mono text-2xl text-white">
+                  {formatNumber(latest.value, m.digits)} <span className="text-sm text-grey-mid">{m.unit}</span>
+                </div>
+                <div className="mt-1 text-xs text-grey-mid">as of {latest.date} · {m.source}</div>
+              </>
+            ) : (
+              <div className="mt-2 font-mono text-2xl text-grey-mid">No data</div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 /** Only measured values: null readings are dropped, never drawn as 0. */
 export function metricPoints(rows, key) {
@@ -86,6 +132,7 @@ export default function StressSignalDashboard({ signals = [], regionName = "Regi
         <p className="mt-3 text-sm text-grey-mid">
           No measurements have been ingested for this region yet. Signals appear here once a data source covers it.
         </p>
+        <OceanChemistry rows={[]} />
       </section>
     );
   }
@@ -121,6 +168,8 @@ export default function StressSignalDashboard({ signals = [], regionName = "Regi
           ))}
         </div>
       </div>
+
+      <OceanChemistry rows={sortedSignals} />
 
       <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_240px]">
         <div className="rounded-[24px] border border-grey-dark/70 bg-black/20 p-4">

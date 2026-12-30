@@ -74,6 +74,60 @@ def write_open_meteo(engine: Engine, rows: list[dict], fetched_at: str) -> int:
     return len(rows)
 
 
+def write_chlorophyll(engine: Engine, rows: list[dict], fetched_at: str) -> int:
+    """Raw chlorophyll (and its anomaly when the history allows) on the composite's own date.
+    A row that already exists keeps its source; only the chlorophyll columns change."""
+    rows = [r for r in _known(rows) if r.get("chlorophyll_mg_m3") is not None]
+    if not rows:
+        return 0
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO region_features (region_id, date, chlorophyll_mg_m3, chlorophyll_anomaly,
+                    active_situation_reports, scientific_event_flag, source, fetched_at)
+                VALUES (:rid, :d, :chl, :anom, NULL, 0, 'noaa_coastwatch_chl', :ts)
+                ON CONFLICT (region_id, date) DO UPDATE SET
+                    chlorophyll_mg_m3 = excluded.chlorophyll_mg_m3,
+                    chlorophyll_anomaly = excluded.chlorophyll_anomaly
+                """
+            ),
+            [
+                {"rid": r["region_id"], "d": r["date"], "chl": r["chlorophyll_mg_m3"],
+                 "anom": r.get("chlorophyll_anomaly"), "ts": fetched_at}
+                for r in rows
+            ],
+        )
+    return len(rows)
+
+
+def write_calcofi(engine: Engine, rows: list[dict], fetched_at: str) -> int:
+    """Cruise means on the cruise date only: o2_ml_l (also o2_current, which the
+    score reads in ml/L), nitrate_umol_l and nitrate_anomaly (None without history)."""
+    rows = [r for r in _known(rows) if r.get("o2_ml_l") is not None or r.get("nitrate_umol_l") is not None]
+    if not rows:
+        return 0
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO region_features (region_id, date, o2_ml_l, o2_current, nitrate_umol_l, nitrate_anomaly,
+                    active_situation_reports, scientific_event_flag, source, fetched_at)
+                VALUES (:rid, :d, :o2, :o2, :no3, :anom, NULL, 0, 'calcofi_bottle', :ts)
+                ON CONFLICT (region_id, date) DO UPDATE SET
+                    o2_ml_l = excluded.o2_ml_l, o2_current = excluded.o2_current,
+                    nitrate_umol_l = excluded.nitrate_umol_l, nitrate_anomaly = excluded.nitrate_anomaly
+                """
+            ),
+            [
+                {"rid": r["region_id"], "d": r["date"], "o2": r.get("o2_ml_l"), "no3": r.get("nitrate_umol_l"),
+                 "anom": r.get("nitrate_anomaly"), "ts": fetched_at}
+                for r in rows
+            ],
+        )
+    return len(rows)
+
+
 def write_co2(engine: Engine, rows: list[dict], fetched_at: str) -> int:
     if not rows:
         return 0

@@ -8,7 +8,13 @@ Replaces the forgotten arbitrary formula with scores grounded in:
   NOAA CRW            → DHW scale (4 = watch, 8 = Alert-1, 16 = Alert-2 / severe mortality)
   IPCC acidification  → CO2 trajectory (280 ppm pre-industrial → 560 ppm = aragonite dissolution)
   GDELT DOC 2.0      → Per-region news tone, used as a conflict/pressure PROXY
-  Nutrient stress     → Chlorophyll + nitrate anomaly magnitude
+  Nutrient stress     → Chlorophyll and/or nitrate anomaly magnitude
+
+Sparse inputs (dissolved O2, nitrate, chlorophyll: quarterly cruises and
+satellite composites) are stored on their measurement date only. When a
+row lacks one, scoring uses the region's most recent earlier value that is
+at most OCEAN_SPARSE_WINDOW_DAYS old (default 120), and the driver text
+names its date. The stored columns are never filled.
 
 Every input may be missing (None). The score is the weighted mean of the
 components that are present (weights renormalised), and ``coverage`` is the
@@ -107,8 +113,12 @@ def component_scores(
         out["alert"] = _clamp01(alert / 4.0)                  # CRW BAA 0-4 (higher levels clamp)
     if co2_ppm is not None:
         out["co2"] = _clamp01((co2_ppm - 280.0) / 280.0)      # 280 → 560 ppm
-    if chlor_anomaly is not None and nitrate_anomaly is not None:
-        out["nutrient"] = _clamp01((abs(chlor_anomaly) + abs(nitrate_anomaly) * 0.4) / 3.0)
+    # Each term on its own scale (3 mg/m³ chlorophyll, 7.5 µmol/L nitrate = 1);
+    # with both present they add, with one present only that term counts.
+    if chlor_anomaly is not None or nitrate_anomaly is not None:
+        chl_term = abs(chlor_anomaly) if chlor_anomaly is not None else 0.0
+        no3_term = abs(nitrate_anomaly) * 0.4 if nitrate_anomaly is not None else 0.0
+        out["nutrient"] = _clamp01((chl_term + no3_term) / 3.0)
     if conflict_index is not None:
         out["conflict"] = _clamp01(conflict_index)
     return out
@@ -206,14 +216,92 @@ def primary_driver_text(threat: str, row: dict) -> Optional[str]:
         return None
     w = THREAT_WEIGHTS.get(threat, THREAT_WEIGHTS["hypoxia"])
     key = max(regional, key=lambda k: (regional[k] * w[k], w[k]))
+    as_of = row.get("sparse_as_of") or {}
+
+    def dated(col: str, text_: str) -> str:
+        when = as_of.get(col)
+        return f"{text_} (as of {when})" if when and when != row.get("date") else text_
+
+    def nutrient_text() -> str:
+        parts = []
+        if row.get("chlorophyll_anomaly") is not None:
+            parts.append(dated("chlorophyll_anomaly", f"chl {row['chlorophyll_anomaly']:+.2f} mg/m³"))
+        if row.get("nitrate_anomaly") is not None:
+            parts.append(dated("nitrate_anomaly", f"nitrate {row['nitrate_anomaly']:+.2f} µmol/L"))
+        return ", ".join(parts)
+
     value_text = {
         "sst": lambda: f"{row['sst_anomaly']:+.2f} °C",
-        "o2": lambda: f"{row['o2_current']:.2f} ml/L",
+        "o2": lambda: dated("o2_current", f"{row['o2_current']:.2f} ml/L"),
         "dhw": lambda: f"{row['dhw_current']:.1f} °C-weeks",
         "alert": lambda: f"level {row['bleaching_alert_level']:.0f}",
-        "nutrient": lambda: f"chl {row['chlorophyll_anomaly']:+.2f} mg/m³",
+        "nutrient": nutrient_text,
     }[key]()
     return f"{COMPONENT_LABELS[key]} {value_text}"
+
+
+# Inputs measured rarely (cruises, composites): scoring may use the latest
+# earlier value within the window. Order matters only for readability.
+SPARSE_COLUMNS = ("o2_current", "nitrate_anomaly", "chlorophyll_anomaly")
+
+
+def sparse_window_days() -> int:
+    from config import settings
+
+    return max(0, int(settings.ocean_sparse_window_days))
+
+
+def _as_date(value):
+    from datetime import date
+
+    return date.fromisoformat(str(value)[:10])
+
+
+def apply_sparse_window(rows: list[dict], window_days: Optional[int] = None) -> int:
+    """For ONE region's rows sorted by date: where a sparse column is NULL,
+    use the most recent earlier value at most ``window_days`` old.
+
+    Changes the dicts in place (never the database) and records the date each
+    sparse value comes from in ``row["sparse_as_of"]``. Returns how many
+    values were taken from an earlier row.
+    """
+    window = sparse_window_days() if window_days is None else window_days
+    last: dict[str, tuple] = {}
+    carried = 0
+    for row in rows:
+        day = _as_date(row["date"])
+        as_of = row.setdefault("sparse_as_of", {})
+        for col in SPARSE_COLUMNS:
+            if row.get(col) is not None:
+                last[col] = (row[col], day, str(row["date"])[:10])
+                as_of[col] = str(row["date"])[:10]
+            elif col in last and 0 <= (day - last[col][1]).days <= window:
+                row[col] = last[col][0]
+                as_of[col] = last[col][2]
+                carried += 1
+    return carried
+
+
+def latest_sparse_values(conn, region_id: str, as_of, window_days: Optional[int] = None) -> dict:
+    """{column: (value, date)} for each sparse column's newest value on or
+    before ``as_of`` and at most ``window_days`` older. Works with a
+    Connection or a Session."""
+    window = sparse_window_days() if window_days is None else window_days
+    out = {}
+    if as_of is None:
+        return out
+    ref = _as_date(as_of)
+    for col in SPARSE_COLUMNS:
+        found = conn.execute(
+            text(
+                f"SELECT date, {col} FROM region_features WHERE region_id = :rid AND {col} IS NOT NULL "
+                "AND date <= :d ORDER BY date DESC LIMIT 1"
+            ),
+            {"rid": region_id, "d": ref.isoformat()},
+        ).fetchone()
+        if found is not None and (ref - _as_date(found[0])).days <= window:
+            out[col] = (float(found[1]), str(found[0])[:10])
+    return out
 
 
 def _forecast_days(scores: list[tuple[str, float]], fallback: float) -> int:
@@ -261,9 +349,15 @@ def run_score_update(engine: Engine) -> dict:
 
         updates = []
         by_region: Dict[str, list[dict]] = {}
+        ordered: list[dict] = []
         for r in rows:
             m = dict(r._mapping)
             m["date"] = str(m["date"])
+            by_region.setdefault(m["region_id"], []).append(m)
+            ordered.append(m)
+        window = sparse_window_days()
+        carried = sum(apply_sparse_window(ms, window) for ms in by_region.values())
+        for m in ordered:
             threat = REGION_META.get(m["region_id"], {}).get("threat", "hypoxia")
             res = score_from_features(
                 sst_anomaly=m["sst_anomaly"], o2_current=m["o2_current"], dhw=m["dhw_current"],
@@ -274,7 +368,6 @@ def run_score_update(engine: Engine) -> dict:
             m["score"], m["coverage"] = res.score, res.coverage
             flag = 1 if (m["bleaching_alert_level"] is not None and m["bleaching_alert_level"] >= 3) else 0
             updates.append({"sc": res.score, "cov": res.coverage, "flag": flag, "rid": m["region_id"], "d": m["date"]})
-            by_region.setdefault(m["region_id"], []).append(m)
         if updates:
             conn.execute(
                 text(
@@ -339,6 +432,8 @@ def run_score_update(engine: Engine) -> dict:
         "regions_updated": len(region_ids),
         "regions_scored": scored_regions,
         "gdelt_available": bool(tones),
+        "sparse_values_carried": carried,
+        "sparse_window_days": window,
         "media_attention_rows": attention,
     }
     if all_scores:

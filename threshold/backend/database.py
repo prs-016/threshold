@@ -310,6 +310,10 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("media_attention", "fetched_at", "TEXT"),
     # "program" | "memo" | "mock"; NULL on rows written before this column existed.
     ("solana_transactions", "record_type", "TEXT"),
+    # Raw ocean chemistry, stored on the measurement date only.
+    ("region_features", "chlorophyll_mg_m3", "REAL"),
+    ("region_features", "o2_ml_l", "REAL"),
+    ("region_features", "nitrate_umol_l", "REAL"),
 )
 
 

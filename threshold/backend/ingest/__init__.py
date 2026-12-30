@@ -6,6 +6,8 @@ Sources (each a module with fetch() and a pure parse()):
   open_meteo  Open-Meteo Marine API SST (raw °C fallback)
   gdelt       GDELT DOC 2.0 news volume, tone (conflict proxy) and headlines
   propublica  ProPublica Nonprofit Explorer EIN verification
+  chlorophyll NOAA CoastWatch ERDDAP griddap satellite chlorophyll-a (raw + monthly anomaly)
+  calcofi     CalCOFI bottle O2 and nitrate via ERDDAP tabledap (California Current, per cruise)
 
 Nothing here runs at import. See runner.run_ingestion and snapshot.load_snapshot.
 """

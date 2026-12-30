@@ -276,8 +276,14 @@ def test_admin_data_sources_lists_ingestion_status(client) -> None:
     assert body["data_mode"] == "live"
     by_source = {s["source"]: s for s in body["sources"]}
     assert set(by_source) >= {"noaa_crw", "open_meteo_marine", "noaa_gml_co2", "gdelt_doc", "propublica_nonprofits"}
-    for s in by_source.values():
+    for key in ("noaa_crw", "open_meteo_marine", "noaa_gml_co2", "gdelt_doc", "propublica_nonprofits"):
+        s = by_source[key]
         assert s["last_success"] and s["rows"] > 0 and s["name"] and s["url"].startswith("https://")
+    # The session's fixture transport answers ERDDAP with "no matching results"
+    # (tests/test_ocean_data.py serves real tables): listed, with the error kept.
+    for key in ("noaa_coastwatch_chl", "calcofi_bottle"):
+        s = by_source[key]
+        assert s["last_success"] is None and "no matching results" in s["last_error"] and s["url"].startswith("https://")
     # Partial failures stay visible next to the success.
     assert by_source["noaa_crw"]["status"] == "partial" and "west_papua" in by_source["noaa_crw"]["last_error"]
     assert by_source["noaa_gml_co2"]["status"] == "live" and by_source["noaa_gml_co2"]["last_error"] is None

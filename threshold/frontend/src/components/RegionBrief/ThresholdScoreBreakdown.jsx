@@ -10,6 +10,7 @@ const SCALES = {
   oxygen: [0, 8],
   acidification: [280, 560],
   productivity: [0, 2],
+  nutrients: [0, 7.5],
   pressure: [0, 1],
   stability: [0, 5],
 };

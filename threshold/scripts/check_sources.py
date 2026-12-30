@@ -11,7 +11,9 @@ point, the Mauna Loa CO2 file, the GDELT queries, every charity EIN), runs the
 same parse() the app uses, and prints row counts, the first rows and every
 error. Nothing is written to the database. Exit code 1 if anything failed, so
 it can gate a deploy. CRW station file names in backend/ingest/config.py are
-marked GUESS: fix any that 404 here (or override with CRW_STATIONS).
+marked GUESS: fix any that 404 here (or override with CRW_STATIONS). The
+ERDDAP chlorophyll dataset (ERDDAP_CHL_DATASET) and the CalCOFI dataset and
+variable names (CALCOFI_*) are defaults that need the same check.
 """
 from __future__ import annotations
 
@@ -33,6 +35,8 @@ ATTRS = {
     "noaa_gml_co2": ["co2"],
     "gdelt_doc": ["gdelt_daily", "gdelt_articles"],
     "propublica_nonprofits": ["propublica"],
+    "noaa_coastwatch_chl": ["chlorophyll"],
+    "calcofi_bottle": ["calcofi"],
 }
 
 

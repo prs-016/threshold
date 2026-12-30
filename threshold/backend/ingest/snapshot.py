@@ -17,7 +17,7 @@ from sqlalchemy.engine import Engine
 
 from database import set_app_meta
 
-from . import co2, crw, gdelt, open_meteo, propublica
+from . import calcofi, chlorophyll, co2, crw, gdelt, open_meteo, propublica
 from .config import GDELT_QUERIES, GML_CO2_DAILY_URL, MARINE_POINTS, OPEN_METEO_URL, crw_stations
 from .runner import Collected, store_all
 
@@ -38,6 +38,11 @@ FILES = {
     "propublica_nonprofits.csv": ("propublica", ["ein", "not_found", "verified_name", "city", "state", "ruling_year",
                                                  "latest_revenue", "latest_revenue_year", "subsection_code"],
                                   {"latest_revenue"}, {"ruling_year", "latest_revenue_year", "subsection_code"}),
+    "noaa_coastwatch_chl.csv": ("chlorophyll", ["region_id", "date", "chlorophyll_mg_m3", "chlorophyll_anomaly", "cells"],
+                                {"chlorophyll_mg_m3", "chlorophyll_anomaly"}, {"cells"}),
+    "calcofi_bottle.csv": ("calcofi", ["region_id", "date", "start_date", "o2_ml_l", "nitrate_umol_l", "nitrate_anomaly",
+                                       "bottles"],
+                           {"o2_ml_l", "nitrate_umol_l", "nitrate_anomaly"}, {"bottles"}),
 }
 
 SOURCE_FILES = {
@@ -46,6 +51,8 @@ SOURCE_FILES = {
     co2.SOURCE: ["noaa_gml_co2.csv"],
     gdelt.SOURCE: ["gdelt_daily.csv", "gdelt_articles.csv"],
     propublica.SOURCE: ["propublica_nonprofits.csv"],
+    chlorophyll.SOURCE: ["noaa_coastwatch_chl.csv"],
+    calcofi.SOURCE: ["calcofi_bottle.csv"],
 }
 
 
@@ -59,6 +66,8 @@ def _source_urls() -> dict[str, list[str]]:
         co2.SOURCE: [GML_CO2_DAILY_URL],
         gdelt.SOURCE: [f"{GDELT_DOC_URL} query={q}" for q in GDELT_QUERIES.values()],
         propublica.SOURCE: [PROPUBLICA_ORG_URL],
+        chlorophyll.SOURCE: [chlorophyll.request_url(lat, lon) for lat, lon in MARINE_POINTS.values()],
+        calcofi.SOURCE: [calcofi.request_url(r) for r in calcofi.REGIONS],
     }
 
 

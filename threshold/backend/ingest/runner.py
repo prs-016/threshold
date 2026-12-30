@@ -20,13 +20,14 @@ from sqlalchemy.engine import Engine
 from config import settings
 from database import set_app_meta
 
-from . import co2, crw, gdelt, open_meteo, propublica, store
+from . import calcofi, chlorophyll, co2, crw, gdelt, open_meteo, propublica, store
 from .common import make_client, record_source, utc_now
 from .config import GDELT_QUERIES, GML_CO2_DAILY_URL, MARINE_POINTS, OPEN_METEO_URL, crw_stations
 
 logger = logging.getLogger(__name__)
 
-SOURCES = (crw.SOURCE, open_meteo.SOURCE, co2.SOURCE, gdelt.SOURCE, propublica.SOURCE)
+SOURCES = (crw.SOURCE, open_meteo.SOURCE, co2.SOURCE, gdelt.SOURCE, propublica.SOURCE, chlorophyll.SOURCE,
+           calcofi.SOURCE)
 
 # Human-readable descriptions for /admin/data-sources.
 SOURCE_INFO = {
@@ -60,6 +61,18 @@ SOURCE_INFO = {
         "metrics": "EIN verification · city/state · ruling year · latest revenue",
         "url": "https://projects.propublica.org/nonprofits/api",
     },
+    chlorophyll.SOURCE: {
+        "name": "Satellite chlorophyll-a (ERDDAP griddap)",
+        "provider": "NOAA CoastWatch",
+        "metrics": "Chlorophyll-a mg/m³ per composite · anomaly vs the same month in other years",
+        "url": chlorophyll.dataset_url(),
+    },
+    calcofi.SOURCE: {
+        "name": "CalCOFI bottle data (ERDDAP tabledap)",
+        "provider": "CalCOFI / NOAA",
+        "metrics": "Dissolved O₂ ml/L · nitrate µmol/L (California Current, per cruise) · nitrate anomaly vs quarter",
+        "url": calcofi.dataset_url(),
+    },
 }
 
 
@@ -71,6 +84,8 @@ class Collected:
     gdelt_daily: list[dict] = field(default_factory=list)
     gdelt_articles: list[dict] = field(default_factory=list)
     propublica: list[dict] = field(default_factory=list)
+    chlorophyll: list[dict] = field(default_factory=list)   # per region and composite date
+    calcofi: list[dict] = field(default_factory=list)       # per cruise (stored on the cruise date)
     errors: dict[str, list[str]] = field(default_factory=dict)
     attempted: set[str] = field(default_factory=set)
     fetched_at: str = field(default_factory=utc_now)
@@ -156,6 +171,24 @@ def collect(
                     )
                 except Exception as exc:
                     out.fail(propublica.SOURCE, f"{ein}: {_short(exc)}")
+
+        if chlorophyll.SOURCE in wanted:
+            out.attempted.add(chlorophyll.SOURCE)
+            for region_id, (lat, lon) in MARINE_POINTS.items():
+                try:
+                    rows = chlorophyll.add_anomalies(chlorophyll.parse(chlorophyll.fetch(client, lat, lon), region_id))
+                    out.chlorophyll.extend(r for r in rows if date.fromisoformat(r["date"]) >= since)
+                except Exception as exc:
+                    out.fail(chlorophyll.SOURCE, f"{region_id}: {_short(exc)}")
+
+        if calcofi.SOURCE in wanted:
+            out.attempted.add(calcofi.SOURCE)
+            for region_id in calcofi.REGIONS:
+                try:
+                    bottles = calcofi.parse(calcofi.fetch(client, region_id))
+                    out.calcofi.extend(calcofi.latest(calcofi.add_anomalies(calcofi.cruises(bottles, region_id))))
+                except Exception as exc:
+                    out.fail(calcofi.SOURCE, f"{region_id}: {_short(exc)}")
     finally:
         if own_client:
             client.close()
@@ -195,6 +228,12 @@ def store_all(engine: Engine, data: Collected, source_prefix: str = "") -> dict:
     if propublica.SOURCE in data.attempted:
         verified, problems = store.write_charity_verification(engine, data.propublica, at)
         done(propublica.SOURCE, verified, bool(data.propublica), problems)
+    if chlorophyll.SOURCE in data.attempted:
+        n = store.write_chlorophyll(engine, data.chlorophyll, at)
+        done(chlorophyll.SOURCE, n, n > 0)
+    if calcofi.SOURCE in data.attempted:
+        n = store.write_calcofi(engine, data.calcofi, at)
+        done(calcofi.SOURCE, n, n > 0)
     return summary
 
 
@@ -229,7 +268,7 @@ def run_ingestion(
         from score_pipeline import run_score_update
 
         score = run_score_update(engine)
-        measured = sum(summary.get(s, {}).get("rows", 0) for s in (crw.SOURCE, open_meteo.SOURCE))
+        measured = sum(summary.get(s, {}).get("rows", 0) for s in (crw.SOURCE, open_meteo.SOURCE, chlorophyll.SOURCE, calcofi.SOURCE))
         if measured > 0:
             set_app_meta(engine, "last_data_refresh", data.fetched_at)
             set_app_meta(engine, "data_origin", "live_ingest")

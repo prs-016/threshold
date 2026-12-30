@@ -92,6 +92,11 @@ measures is shown as "No data" rather than made up:
 - **Open-Meteo Marine**: raw sea surface temperature where no reef station exists.
 - **GDELT**: news volume, tone and headlines per region (tone is a labelled proxy).
 - **ProPublica Nonprofit Explorer**: every charity's EIN is verified before it is shown.
+- **NOAA CoastWatch ERDDAP**: satellite chlorophyll-a per region, with an anomaly
+  against the same month in other years.
+- **CalCOFI** bottle data (ERDDAP): dissolved oxygen and nitrate for the
+  California Current, per cruise. Sparse readings are stored on their own date
+  and used in the score for up to 120 days (`OCEAN_SPARSE_WINDOW_DAYS`).
 
 With `INGEST_ON_STARTUP=true` the backend fetches these when its data is empty
 or older than 48 hours. `POST /api/v1/admin/ingest` runs it on demand, and

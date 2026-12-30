@@ -90,6 +90,33 @@ class Settings(BaseSettings):
     # "great_barrier_reef:stationA|stationB,coral_triangle:stationC"
     crw_stations: str = ""
 
+    # ── Ocean chemistry (backend/ingest/chlorophyll.py, calcofi.py) ─────────
+    # NOAA CoastWatch ERDDAP griddap: satellite chlorophyll-a. The default
+    # dataset (VIIRS SNPP science-quality monthly, 4 km) needs a live check.
+    erddap_base_url: str = "https://coastwatch.pfeg.noaa.gov/erddap"
+    erddap_chl_dataset: str = "nesdisVHNSQchlaMonthly"
+    erddap_chl_variable: str = "chlor_a"
+    # Value for the dataset's altitude dimension; empty when it has none.
+    erddap_chl_altitude: str = "0.0"
+    # First composite fetched: the monthly climatology needs several years.
+    erddap_chl_start: str = "2015-01-01"
+    # Half-width (degrees) of the box averaged around each region's sea point.
+    erddap_box_half_deg: float = 0.25
+    # CalCOFI bottle data via ERDDAP tabledap (California Current only).
+    calcofi_erddap_base_url: str = ""  # empty: same as ERDDAP_BASE_URL
+    calcofi_dataset: str = "siocalcofiHydroBottle"
+    calcofi_o2_var: str = "o2ml_l"
+    calcofi_no3_var: str = "no3um"
+    calcofi_depth_var: str = "depthm"
+    calcofi_start: str = "1990-01-01"
+    calcofi_depth_min_m: float = 0.0
+    calcofi_depth_max_m: float = 50.0
+    # Most recent cruises stored (each on its own cruise date, never forward-filled).
+    calcofi_store_cruises: int = 4
+    # Scoring uses a sparse reading (O2, nitrate, chlorophyll) on later days
+    # only while it is at most this many days old.
+    ocean_sparse_window_days: int = 120
+
     snowflake_account: str = ""
     snowflake_user: str = ""
     snowflake_password: str = ""
