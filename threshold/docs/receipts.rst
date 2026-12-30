@@ -87,6 +87,15 @@ Found transactions are cached in memory for 10 minutes, "not found" answers
 for 30 seconds; RPC errors are not cached. ``verification.cached`` says
 whether the answer came from the cache.
 
+Sponsor matches
+---------------
+
+When a matching pool matched the donation (see :doc:`matching`), the receipt's
+``matches`` list gives each sponsor, ratio, matched amount, whether the match
+is still ``pledged`` or ``paid`` (the sponsor's settlement was checked on
+devnet), and the match's memo record with its Explorer link when on chain. The
+receipt page shows them under **Sponsor match**. The list is empty otherwise.
+
 Privacy
 -------
 

@@ -312,3 +312,52 @@ def export_all_zip() -> StreamingResponse:
             "Cache-Control": CACHE_CONTROL,
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Matching pools (services/matching.py): every match pledge with its pool terms
+# ---------------------------------------------------------------------------
+MATCHING_NOTE = (
+    "One row per sponsor match on a paid Solana Pay donation (devnet USDC). matched_usd is the sponsor's "
+    "pledge; match_status is paid once the pool's settlement transfer was checked on devnet. Donor wallets "
+    "are not included."
+)
+
+
+@export_router.get(
+    "/matching.csv",
+    summary="Every sponsor match with its pool's terms, as CSV",
+    response_class=Response,
+    responses={200: {"content": {"text/csv": {}}}},
+)
+def export_matching_csv(db: Session = Depends(get_db)) -> Response:
+    from services import matching
+
+    rows = matching.export_rows(db)
+    return Response(
+        content=od.csv_text(list(matching.EXPORT_COLUMNS), rows),
+        media_type=od.CSV_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": 'attachment; filename="threshold_matching.csv"',
+            "Cache-Control": CACHE_CONTROL,
+        },
+    )
+
+
+@export_router.get("/matching.json", summary="Every matching pool and match, as JSON")
+def export_matching_json(db: Session = Depends(get_db)) -> Response:
+    from services import matching
+
+    now = matching.now_utc()
+    pools = [matching.pool_payload(db, p, now=now) for p in matching.all_pools(db)]
+    body = {
+        "meta": {"title": "THRESHOLD matching pools", "generated_at": od.utc_now(), "note": MATCHING_NOTE},
+        "pools": pools,
+        "columns": list(matching.EXPORT_COLUMNS),
+        "matches": matching.export_rows(db),
+    }
+    return Response(
+        content=json.dumps(body, ensure_ascii=False, default=str),
+        media_type="application/json",
+        headers={"Cache-Control": CACHE_CONTROL},
+    )

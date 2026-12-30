@@ -1,9 +1,10 @@
 import React from "react";
 import { formatMoney, formatMultiplier, isNum, titleCase } from "../../utils/format";
+import MatchingPoolStrip from "../Matching/MatchingPoolStrip";
 
 // Fields come from FundingRoundSummary (backend/models/funding.py).
 // partner_name only exists on FundingRoundDetail, so it is optional here.
-export default function FundingRound({ round, onContribute }) {
+export default function FundingRound({ round, onContribute, pools = [] }) {
   const raised = Number(round.raised_amount) || 0;
   const target = Number(round.target_amount) || 0;
   const progress = Math.min(100, (raised / Math.max(target, 1)) * 100);
@@ -56,6 +57,12 @@ export default function FundingRound({ round, onContribute }) {
           </div>
         )}
       </div>
+
+      {pools.length > 0 && (
+        <div className="mt-5">
+          <MatchingPoolStrip pools={pools} compact />
+        </div>
+      )}
 
       <div className="mt-auto pt-5">
         <button

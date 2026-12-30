@@ -31,3 +31,21 @@ class Receipt(BaseModel):
     payment_tx: Optional[str] = Field(default=None, description="The donor's Solana Pay transfer signature, if paid that way")
     payment_explorer_url: Optional[str] = None
     verification: ReceiptVerification
+    matches: list["ReceiptMatch"] = Field(default_factory=list, description="Sponsor matches pledged on this donation")
+
+
+class ReceiptMatch(BaseModel):
+    pool_id: str
+    sponsor_name: str
+    ratio_label: str = Field(description='e.g. "1:1"')
+    matched_usd: float
+    status: str = Field(description="pledged (the sponsor has not settled yet) or paid")
+    paid_at: Optional[str] = None
+    record_type: str = Field(description="memo (on devnet) or mock (not on chain)")
+    on_chain: bool
+    record_tx_hash: Optional[str] = None
+    record_explorer_url: Optional[str] = None
+
+
+Receipt.model_rebuild()
+

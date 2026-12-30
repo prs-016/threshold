@@ -9,6 +9,9 @@ import {
   TrancheTimeline,
 } from "../components/Impact/ImpactParts";
 import useImpact from "../hooks/useImpact";
+import useMatchingPools from "../hooks/useMatchingPools";
+import MatchingPoolStrip from "../components/Matching/MatchingPoolStrip";
+import { livePools } from "../utils/matching";
 import { formatDate, titleCase } from "../utils/format";
 import { explorerLink, formatStatus } from "../utils/impact";
 import { LedgerRow } from "./LedgerPage";
@@ -61,6 +64,7 @@ function ChainDetails({ round }) {
 export default function ImpactRoundPage() {
   const { roundId } = useParams();
   const { data: round, status, reload } = useImpact(roundId);
+  const { pools: matchingPools } = useMatchingPools({ roundId });
 
   return (
     <div className="mx-auto w-full max-w-5xl p-6 md:p-8">
@@ -105,6 +109,11 @@ export default function ImpactRoundPage() {
           <Section title="Raised">
             <RoundProgress raised={round.raised_usd} target={round.target_usd} />
           </Section>
+          {livePools(matchingPools).length > 0 && (
+            <Section title="Sponsor matching">
+              <MatchingPoolStrip pools={matchingPools} title={null} />
+            </Section>
+          )}
           <Section title="Tranches">
             <TrancheTimeline tranches={round.tranches} />
           </Section>

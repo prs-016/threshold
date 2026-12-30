@@ -415,6 +415,52 @@ _TABLES = (
         date TEXT NOT NULL,
         canonical TEXT NOT NULL,
         PRIMARY KEY (attestation_id, idx)
+
+    # Matching pools: a sponsor matches Solana Pay donations to a region or a
+    # round (exactly one of region_id / round_id) at a ratio, up to cap_usd,
+    # between starts_at and ends_at. status open|closed|settled.
+    """
+    CREATE TABLE IF NOT EXISTS matching_pools (
+        id TEXT PRIMARY KEY,
+        sponsor_name TEXT NOT NULL,
+        sponsor_wallet TEXT NOT NULL,
+        ngo_wallet TEXT,
+        region_id TEXT,
+        round_id TEXT,
+        ratio REAL NOT NULL,
+        cap_usd REAL NOT NULL,
+        starts_at TEXT NOT NULL,
+        ends_at TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        closed_at TEXT,
+        note TEXT,
+        settlement_tx TEXT UNIQUE,
+        settled_at TEXT,
+        settled_usd REAL,
+        settlement_record_tx TEXT,
+        settlement_record_status TEXT
+    )
+    """,
+    # One match pledge per pool and donation; status pledged|paid. record_* is
+    # the devnet memo (or the local mock record) for the pledge.
+    """
+    CREATE TABLE IF NOT EXISTS matching_matches (
+        pool_id TEXT NOT NULL,
+        donation_reference TEXT NOT NULL,
+        donation_signature TEXT NOT NULL,
+        contribution_id TEXT,
+        round_id TEXT NOT NULL,
+        donation_usd REAL NOT NULL,
+        matched_usd REAL NOT NULL,
+        matched_at TEXT NOT NULL,
+        status TEXT NOT NULL,
+        paid_at TEXT,
+        record_tx_hash TEXT,
+        record_status TEXT,
+        record_type TEXT,
+        PRIMARY KEY (pool_id, donation_reference),
+        FOREIGN KEY(pool_id) REFERENCES matching_pools(id)
     )
     """,
 )

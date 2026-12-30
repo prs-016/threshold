@@ -327,6 +327,13 @@ def _settle(db: Session, row, transfer: sp.ValidTransfer) -> bool:
     )
     db.commit()
     logger.info("Solana Pay donation %s paid by %s", row.reference, transfer.signature)
+    try:  # sponsor matching pools (services/matching.py); never undoes the donation
+        from services import matching
+
+        matching.match_donation(db, row.reference)
+    except Exception as exc:
+        db.rollback()
+        logger.warning("Matching pools could not process donation %s: %s", row.reference, exc)
     return True
 
 

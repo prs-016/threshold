@@ -102,6 +102,11 @@ export const api = {
   // Backtest: score lead times before past events (from stored CRW station history).
   getBacktestCases: () => request("/api/v1/backtest/cases"),
   getBacktestCase: (caseId) => request(`/api/v1/backtest/cases/${encodeURIComponent(caseId)}`),
+  // Sponsor matching pools: list (query from utils/matching poolsQuery), one pool with its matches, a quote.
+  getMatchingPools: (query = "") => request(`/api/v1/matching/pools${query}`),
+  getMatchingPool: (id) => request(`/api/v1/matching/pools/${encodeURIComponent(id)}`),
+  getMatchingQuote: (roundId, amountUsd) =>
+    request(`/api/v1/matching/quote?round_id=${encodeURIComponent(roundId)}&amount_usd=${encodeURIComponent(amountUsd)}`),
 };
 
 // Weekly region briefs (stored per ISO week; written by Gemini from cited facts, or from a template).

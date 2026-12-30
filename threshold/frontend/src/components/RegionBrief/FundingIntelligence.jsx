@@ -2,6 +2,9 @@ import React, { useState } from "react";
 import { Zap } from "lucide-react";
 import { formatMoney, formatPercent, isNum } from "../../utils/format";
 import DonateModal from "../Donate/DonateModal";
+import MatchingPoolStrip from "../Matching/MatchingPoolStrip";
+import useMatchingPools from "../../hooks/useMatchingPools";
+import { poolsForRound } from "../../utils/matching";
 import CharityCard from "../shared/CharityCard";
 
 export default function FundingIntelligence({
@@ -12,6 +15,8 @@ export default function FundingIntelligence({
   activeRound = null,
 }) {
   const [donateOpen, setDonateOpen] = useState(false);
+  const { pools: matchingPools } = useMatchingPools({ regionId: region?.id, enabled: Boolean(region?.id) });
+  const roundPools = roundId ? poolsForRound(matchingPools, { id: roundId, region_id: activeRound?.region_id ?? region?.id }) : [];
 
   // Committed and coverage come from the region's open THRESHOLD round (raised vs
   // target). The modeled prevention cost is only shown when the estimate is
@@ -89,6 +94,12 @@ export default function FundingIntelligence({
           )}
         </div>
 
+        {matchingPools.length > 0 && (
+          <div className="mt-6">
+            <MatchingPoolStrip pools={matchingPools} title="Sponsor matching" />
+          </div>
+        )}
+
         <div className="mt-6">
           <div className="mb-3 text-xs uppercase tracking-[0.22em] text-grey-mid">EIN-verified operators in region</div>
           <div className="grid gap-3 lg:grid-cols-2">
@@ -105,6 +116,7 @@ export default function FundingIntelligence({
         onClose={() => setDonateOpen(false)}
         regionName={region?.name}
         roundId={roundId}
+        matchingPools={roundPools}
       />
     </>
   );

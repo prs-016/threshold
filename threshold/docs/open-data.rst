@@ -106,6 +106,16 @@ the cap the current file ends at a whole row, the remaining regions are
 skipped, and the manifest says so (``truncated``, ``skipped_regions`` and each
 file's ``truncated``).
 
+Matching pools
+--------------
+
+``GET /api/v1/export/matching.csv`` has one row per sponsor match on a paid
+Solana Pay donation, with the pool's terms (sponsor, sponsor wallet, region or
+round, ratio, cap, status), the donation and match amounts, the donor's
+transfer signature, the match record and the settlement signature.
+``GET /api/v1/export/matching.json`` adds every pool with its progress. Donor
+wallets are not included. See :doc:`matching`.
+
 CORS
 ----
 

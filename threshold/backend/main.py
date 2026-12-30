@@ -184,3 +184,7 @@ from routers import briefs as briefs_router  # noqa: E402  (weekly region briefs
 
 app.include_router(briefs_router.router, prefix=f"{settings.api_v1_str}/briefs", tags=["briefs"])
 app.include_router(briefs_router.admin_router, prefix=f"{settings.api_v1_str}/admin", tags=["admin"])
+
+from routers import matching as matching_router  # noqa: E402  (sponsor matching pools)
+
+app.include_router(matching_router.router, prefix=f"{settings.api_v1_str}/matching", tags=["matching"])

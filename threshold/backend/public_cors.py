@@ -32,6 +32,8 @@ PUBLIC_OPEN_DATA_PATHS = (
     re.compile(r"^/api/v1/export/all\.zip$"),
     # Data fingerprints (routers/attestations.py): roots, runs and proofs. GET only.
     re.compile(r"^/api/v1/attestations(/runs(/[^/]+)?|/proof|/[^/]+(/rows)?)?$"),
+
+    re.compile(r"^/api/v1/export/matching\.(csv|json)$"),
 )
 _EXPOSED_DOWNLOAD_HEADERS = "Content-Disposition, Link"
 _ALLOWED_METHODS = ("GET", "HEAD")

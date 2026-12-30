@@ -20,6 +20,9 @@ const ImpactRoundPage = lazy(() => import("./pages/ImpactRoundPage"));
 const ComparePage = lazy(() => import("./pages/ComparePage"));
 const VotePage = lazy(() => import("./pages/VotePage"));
 const BacktestPage = lazy(() => import("./pages/BacktestPage"));
+// Sponsor matching pools: list and one pool with its matches.
+const MatchingPage = lazy(() => import("./pages/MatchingPage"));
+const MatchingPoolPage = lazy(() => import("./pages/MatchingPoolPage"));
 // Off the entry chunk: the tour widget (17 kB of source) and the service worker update toast.
 const TourNarrator = lazy(() => import("./components/Tour/TourNarrator"));
 const UpdateToast = lazy(() => import("./components/Pwa/UpdateToast"));
@@ -68,6 +71,8 @@ export function AppRoutes() {
             <Route path="/backtest" element={<BacktestPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/brief" element={<BriefPage />} />
+            <Route path="/matching" element={<MatchingPage />} />
+            <Route path="/matching/:poolId" element={<MatchingPoolPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

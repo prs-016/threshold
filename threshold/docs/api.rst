@@ -63,6 +63,21 @@ Funding and fund flows
 - ``GET /api/v1/receipts/{id}/badge.svg``: embeddable SVG badge for that
   receipt (``Cache-Control: public, max-age=600``).
 
+Matching pools
+--------------
+
+See :doc:`matching`.
+
+- ``GET /api/v1/matching/pools``: every pool with live progress (``?round_id=``
+  or ``?region_id=`` to filter).
+- ``GET /api/v1/matching/pools/{pool_id}``: one pool with every match and its settlement.
+- ``GET /api/v1/matching/quote?round_id=&amount_usd=``: what active pools would add to a donation now.
+- ``POST /api/v1/matching/pools`` (**admin**): create a pool (sponsor, wallets, region or round,
+  ratio, cap, start and end).
+- ``POST /api/v1/matching/pools/{pool_id}/close`` (**admin**) and ``.../sync`` (**admin**).
+- ``POST /api/v1/matching/pools/{pool_id}/settle`` (**admin**): ``{"signature": "..."}``; the
+  sponsor's devnet USDC transfer to the NGO is checked on devnet before the matches are marked paid.
+
 Impact (Solana-verified rounds)
 -------------------------------
 

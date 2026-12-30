@@ -6,6 +6,7 @@ import { Sprout } from 'lucide-react';
 import { Vote } from 'lucide-react';
 import { History } from 'lucide-react';
 import { Newspaper } from 'lucide-react';
+import { HeartHandshake } from 'lucide-react';
 
 export default function Navbar() {
   const loc = useLocation();
@@ -65,6 +66,8 @@ export default function Navbar() {
           </Link>
           <Link to="/brief" className={getLinkClass('/brief')}>
             <Newspaper className="h-4 w-4"/> <span>This week</span>
+          <Link to="/matching" className={path.startsWith('/matching') ? getLinkClass(path) : getLinkClass('/matching')}>
+            <HeartHandshake className="h-4 w-4"/> <span>Matching</span>
           </Link>
           <Link to="/fund" className={getLinkClass('/fund')}>
             <span className="bg-teal/20 text-teal-light px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider">

@@ -422,7 +422,15 @@ def build_receipt(db: Session, record: ReceiptRecord) -> dict:
         "payment_tx": payment_tx,
         "payment_explorer_url": explorer_url(payment_tx, True) if payment_tx else None,
         "verification": verify(record),
+        "matches": _matches(db, record),
     }
+
+
+def _matches(db: Session, record: ReceiptRecord) -> list[dict]:
+    """Sponsor matches pledged on this donation (services/matching.py), if any."""
+    from services.matching import matches_for_contribution
+
+    return matches_for_contribution(db, record.contribution_id, record.payment_tx)
 
 
 # ───────────────────────────────────────────────────────────── badge

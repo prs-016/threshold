@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../utils/api";
 import { formatDate, titleCase } from "../utils/format";
 import { isExplorerUrl, recordTypeLabel } from "../utils/ledger";
+import { matchMoney } from "../utils/matching";
 import {
   buildBadgeSnippet,
   isReceiptId,
@@ -159,6 +160,44 @@ function Row({ label, children }) {
   );
 }
 
+/** Sponsor matches pledged on this donation (GET /api/v1/receipts/{id} "matches"). */
+function ReceiptMatches({ receipt }) {
+  const matches = Array.isArray(receipt.matches) ? receipt.matches : [];
+  if (!matches.length) return null;
+  const matched = matches.reduce((sum, m) => sum + (Number(m.matched_usd) || 0), 0);
+  const total = (Number(receipt.amount_usd) || 0) + matched;
+  return (
+    <section className="rounded-[24px] border border-teal-light/30 bg-teal/[0.06] p-5" data-testid="receipt-matches">
+      <h2 className="mb-1 text-xs uppercase tracking-[0.16em] text-teal-light">Sponsor match</h2>
+      <p className="mb-3 text-sm text-white" data-testid="receipt-match-total">
+        This {matchMoney(receipt.amount_usd)} donation became {matchMoney(total)} with{" "}
+        {matches.map((m) => `${m.sponsor_name}'s`).join(" and ")} {matches.length > 1 ? "matches" : "match"}.
+      </p>
+      <ul className="space-y-2 text-xs text-grey-light">
+        {matches.map((m) => (
+          <li key={m.pool_id} className="flex flex-wrap items-center gap-2" data-testid="receipt-match">
+            <Link to={`/matching/${encodeURIComponent(m.pool_id)}`} className="font-semibold text-white hover:text-teal-light">
+              {m.sponsor_name}
+            </Link>
+            <span className="font-mono">{m.ratio_label}</span>
+            <span>
+              matched <span className="font-mono text-white">{matchMoney(m.matched_usd)}</span>
+            </span>
+            <span className="rounded-full border border-white/15 px-2 py-0.5">
+              {m.status === "paid" ? `Paid to the NGO ${formatDate(m.paid_at)}` : "Pledged: paid when the sponsor settles"}
+            </span>
+            {m.on_chain ? (
+              <Explorer href={m.record_explorer_url}>Match record (devnet)</Explorer>
+            ) : (
+              <span className="text-grey-mid">Match record not on chain</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function ReceiptView({ id, receipt }) {
   const canonical = receipt.receipt_id || id;
   const url = receiptPageUrl(canonical) || receiptPageUrl(id);
@@ -208,6 +247,8 @@ function ReceiptView({ id, receipt }) {
           </p>
         )}
       </section>
+
+      <ReceiptMatches receipt={receipt} />
 
       {url && (
         <section className="rounded-[24px] border border-grey-dark/80 bg-white/[0.03] p-5">

@@ -368,6 +368,32 @@ signature, so anyone can re-check the tally. No email or name is collected.
 Env vars: `VOTING_REQUIRE_DONATION`, `VOTING_NONCE_RATE_LIMIT`. More:
 [threshold/docs/voting.rst](threshold/docs/voting.rst).
 
+## Matching pools
+
+A sponsor pledges to match Solana Pay donations to a region or a funding round:
+a ratio (1:1, 2:1, ...), a cap in USD, and start and end times. An admin creates
+the pool with `POST /api/v1/matching/pools` and the `X-Admin-Token` header,
+giving the sponsor's name and Solana wallet (and the NGO's wallet). Each paid,
+confirmed Solana Pay donation in scope is matched first come, first served until
+the cap is used up; the last one that fits gets a partial match. Every match is
+stored per donation and, when `SOLANA_KEYPAIR` is set, written as a devnet memo
+with the pool id, the donor's transfer signature and the matched amount.
+Without a signer it is stored as not on chain, like the rest of the ledger.
+
+A match is a pledge, not a transfer, so it never changes a round's raised
+amount. The sponsor pays it by sending devnet USDC to the NGO; an admin posts
+that transaction's signature to `POST /api/v1/matching/pools/{id}/settle`, and
+the backend checks on devnet that the NGO's USDC balance grew by at least the
+amount owed and the sponsor's fell before it marks the matches paid.
+
+Pages: `/matching` lists pools and `/matching/:poolId` shows one with every
+match and the settlement. Fund round cards, region pages and impact round pages
+show live progress (matched so far, cap, time left). The donate modal says
+"Your $10 becomes $20 with <sponsor>'s match" when a pool applies, and receipts
+show the match. Matches are in the open-data export at
+`/api/v1/export/matching.csv` and `.json`. No new env vars. More:
+[threshold/docs/matching.rst](threshold/docs/matching.rst).
+
 ## Backtest
 
 The **Backtest** page (`/backtest`) asks how much warning THRESHOLD's score

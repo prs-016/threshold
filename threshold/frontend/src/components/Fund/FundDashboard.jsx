@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from "react";
 import useFundingRounds from "../../hooks/useFundingRounds";
+import useMatchingPools from "../../hooks/useMatchingPools";
+import { poolsForRound } from "../../utils/matching";
 import { formatMoney, isRoundOpen } from "../../utils/format";
 import DonateModal from "../Donate/DonateModal";
 import FundingRound from "./FundingRound";
@@ -19,6 +21,7 @@ export default function FundDashboard({
   const charities = state.charities;
   const [selectedRound, setSelectedRound] = useState(null);
   const activeRounds = useMemo(() => roundList.filter(isRoundOpen), [roundList]);
+  const { pools: matchingPools } = useMatchingPools();
 
   return (
     <div className="space-y-6">
@@ -55,7 +58,7 @@ export default function FundDashboard({
 
       <section className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
         {activeRounds.map((round) => (
-          <FundingRound key={round.id} round={round} onContribute={setSelectedRound} />
+          <FundingRound key={round.id} round={round} onContribute={setSelectedRound} pools={poolsForRound(matchingPools, round)} />
         ))}
         {!state.loading && activeRounds.length === 0 && (
           <div className="rounded-[28px] border border-grey-dark/80 bg-white/[0.03] p-6 text-sm text-grey-mid">
@@ -70,6 +73,7 @@ export default function FundDashboard({
         open={Boolean(selectedRound)}
         roundId={selectedRound?.id}
         regionName={selectedRound?.region_name}
+        matchingPools={poolsForRound(matchingPools, selectedRound)}
         onClose={() => setSelectedRound(null)}
       />
     </div>

@@ -6,6 +6,7 @@ import { HAS_STRIPE, STRIPE_PUBLISHABLE_KEY, isSolanaSignature, solanaExplorerTx
 import { api } from "../../utils/api";
 import { ReceiptLink } from "./ReceiptLink";
 import SolanaPayPanel from "./SolanaPayPanel";
+import MatchQuote from "../Matching/MatchQuote";
 
 const PRESETS = ["25", "50", "100", "500"];
 
@@ -290,9 +291,9 @@ function CardPaymentForm({ roundId, amount, onDone }) {
 
 /**
  * The one donate modal used by both the Fund page and region briefs.
- * Props: open, onClose, roundId, regionName.
+ * Props: open, onClose, roundId, regionName, matchingPools (pools that apply to this round, optional).
  */
-export default function DonateModal({ open, onClose, roundId, regionName }) {
+export default function DonateModal({ open, onClose, roundId, regionName, matchingPools = [] }) {
   const [amount, setAmount] = useState("50");
   const [result, setResult] = useState(null);
   const [method, setMethod] = useState("usd"); // "usd" (card or demo pledge) | "solana"
@@ -370,6 +371,8 @@ export default function DonateModal({ open, onClose, roundId, regionName }) {
                   ))}
                 </div>
               </div>
+
+              <MatchQuote pools={matchingPools} amount={amount} method={method} />
 
               <div className="mb-6 grid grid-cols-2 gap-3" aria-label="Payment method">
                 {[
