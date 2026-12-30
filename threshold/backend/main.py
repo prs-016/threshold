@@ -151,3 +151,7 @@ from routers import solana_pay as solana_pay_router  # noqa: E402  (Solana Pay d
 app.include_router(solana_pay_router.router, prefix=f"{settings.api_v1_str}/funding", tags=["funding"])
 
 app.include_router(impact.router, prefix=f"{settings.api_v1_str}/impact", tags=["impact"])
+
+from routers import alerts as alerts_router  # noqa: E402
+
+app.include_router(alerts_router.router, prefix=f"{settings.api_v1_str}/alerts", tags=["alerts"])

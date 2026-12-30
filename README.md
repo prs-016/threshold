@@ -244,6 +244,35 @@ the backend tests, the frontend build, `cargo check` and `cargo test` for the
 Anchor program, the Node client tests, and a Docker build of the backend with
 a `/health` smoke test.
 
+## Alerts
+
+Anyone can ask to be told when a region crosses into the critical window: the
+"Get alerts" button on a region brief (that region) or on the triage queue (any
+region). The alert fires when a region's threshold proximity score goes from
+below the chosen threshold (default 7.0) to at or above it between two
+ingestion runs. Null scores never trigger an alert, and the first run only sets
+the baseline.
+
+- **Webhook**: an `https://` URL on a public host. Private, loopback and
+  link-local addresses (and names that resolve to them) are refused, and the
+  check runs again before every POST. Each POST carries
+  `X-Threshold-Timestamp` and `X-Threshold-Signature: sha256=<hex>`, where the
+  hex is HMAC-SHA256(`ALERTS_WEBHOOK_SECRET`, `"<timestamp>.<raw body>"`).
+- **Email**: double opt-in. Only offered when `SMTP_HOST` and
+  `ALERTS_FROM_EMAIL` are set; otherwise sign-up answers 409.
+- Nothing is sent unless `ALERTS_SEND_ENABLED=1`. Until then, matching
+  crossings are logged as "would send". A subscription gets at most one alert
+  per 24 hours, and every alert has an unsubscribe link that deletes it.
+- `GET /api/v1/alerts` (admin) lists subscriptions with masked targets and the
+  recent alert events.
+
+Env vars: `ALERTS_SEND_ENABLED`, `ALERTS_WEBHOOK_SECRET`, `ALERTS_APP_URL`,
+`ALERTS_PUBLIC_API_URL`, `ALERTS_SUBSCRIBE_RATE_LIMIT`, `ALERTS_COOLDOWN_HOURS`,
+`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `ALERTS_FROM_EMAIL`.
+On Render's free plan the disk isn't persistent, so subscriptions stored in
+SQLite are lost on restart; use a persistent `DATABASE_URL` to keep them. More:
+[threshold/docs/alerts.rst](threshold/docs/alerts.rst).
+
 ## Credits
 
 THRESHOLD started at DataHacks 2026. Original hackathon team: Prakhar Shah,

@@ -96,3 +96,17 @@ Admin
 - ``GET /api/v1/admin/solana-status``: server signer status and devnet balance.
 - ``POST /api/v1/admin/refresh-data`` and ``POST /api/v1/admin/refresh-data/sync`` (**admin**).
 - ``POST /api/v1/admin/score-update`` and ``POST /api/v1/admin/score-update/sync`` (**admin**).
+
+Alerts
+------
+
+See :doc:`alerts` for the full behaviour.
+
+- ``GET /api/v1/alerts/status``: which channels this server offers.
+- ``POST /api/v1/alerts/subscribe``: ``{region_id, channel, target, threshold}``;
+  ``region_id`` may be ``"all"``. Rate-limited per IP.
+- ``GET /api/v1/alerts/verify/{token}``: confirm an email subscription.
+- ``GET`` or ``POST /api/v1/alerts/unsubscribe/{token}``: delete a subscription.
+- ``GET /api/v1/alerts``: subscriptions (masked) and recent alert events (**admin**).
+- ``POST /api/v1/alerts/{subscription_id}/activate``: verify a stored webhook
+  with a signed test POST and turn it on (**admin**).

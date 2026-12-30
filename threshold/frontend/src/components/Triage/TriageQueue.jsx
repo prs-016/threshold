@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import useTriageQueue from "../../hooks/useTriageQueue";
 import { titleCase } from "../../utils/format";
 import TriageRow from "./TriageRow";
+import AlertSignup from "../Alerts/AlertSignup";
 
 const QUERY = { sort_by: "days_to_threshold", order: "asc" };
 
@@ -81,14 +82,17 @@ export default function TriageQueue() {
           </select>
           <div className="px-2 py-1 text-grey-mid">{rows.length} Regions</div>
         </div>
-        <button
-          type="button"
-          onClick={() => downloadCsv(rows)}
-          disabled={rows.length === 0}
-          className="rounded bg-teal/20 px-4 py-1 text-teal-light transition hover:bg-teal/40 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          Export CSV
-        </button>
+        <div className="flex items-center gap-3">
+          <AlertSignup regionId="all" compact />
+          <button
+            type="button"
+            onClick={() => downloadCsv(rows)}
+            disabled={rows.length === 0}
+            className="rounded bg-teal/20 px-4 py-1 text-teal-light transition hover:bg-teal/40 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Export CSV
+          </button>
+        </div>
       </div>
 
       {error && queue.length === 0 ? (

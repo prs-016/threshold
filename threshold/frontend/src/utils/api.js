@@ -82,4 +82,7 @@ export const api = {
   createSolanaPay: (roundId, payload) =>
     post(`/api/v1/funding/rounds/${encodeURIComponent(roundId)}/solana-pay`, payload),
   getSolanaPayStatus: (reference) => request(`/api/v1/funding/solana-pay/${encodeURIComponent(reference)}`),
+
+  getAlertsStatus: () => request("/api/v1/alerts/status"),
+  subscribeAlerts: (payload) => post("/api/v1/alerts/subscribe", payload),
 };
