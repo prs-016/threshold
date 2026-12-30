@@ -42,6 +42,19 @@ function resolveRpcUrl() {
   return process.env.SOLANA_RPC_URL || clusterApiUrl("devnet");
 }
 
+const LOCAL_RPC_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
+
+// Only devnet or a local validator may receive transactions, never mainnet (real
+// SOL and USDC). Judged on the URL's host alone, like the backend's rpc_is_devnet_or_local.
+function isDevnetOrLocalUrl(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host.includes("devnet") || LOCAL_RPC_HOSTS.has(host);
+  } catch {
+    return false;
+  }
+}
+
 function loadIdl() {
   return JSON.parse(fs.readFileSync(IDL_PATH, "utf8"));
 }
@@ -202,6 +215,9 @@ class ThresholdFundClient {
     this.configError = loaded.error;
     if (this.mode === "devnet" && this.programId && !parsePublicKey(this.programId)) {
       this.configError = `SOLANA_PROGRAM_ID is not a valid public key: ${this.programId}`;
+    }
+    if (this.mode === "devnet" && !isDevnetOrLocalUrl(this.rpcUrl)) {
+      this.configError = "SOLANA_RPC_URL must be a devnet (or local validator) URL; nothing is sent to other clusters.";
     }
     this._connection = null;
     this._program = null;
@@ -681,6 +697,7 @@ module.exports = {
   buildCreateAtaIdempotentIx,
   buildSplTransferIx,
   toFixedPoint,
+  isDevnetOrLocalUrl,
   metricId,
   toDataHashBytes,
   METRICS,

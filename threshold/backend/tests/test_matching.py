@@ -463,6 +463,17 @@ def test_settlement_is_checked_on_devnet_then_marks_matches_paid(client, admin_t
     assert _settle(client, admin_token, other["id"], sig).status_code == 409  # signature already used
 
 
+def test_a_recorded_donation_cannot_settle_a_pool(client, admin_token, treasury, rpc, settle_rpc) -> None:
+    pool = make_pool(client, admin_token, cap_usd=100).json()
+    _, status = donate(client, rpc, 4)
+    client.post(f"/api/v1/matching/pools/{pool['id']}/close", headers=H(admin_token))
+    paid_sig = status["signature"]
+    settle_rpc[paid_sig] = settlement_tx(signature=paid_sig, amount=4_000_000)
+    response = _settle(client, admin_token, pool["id"], paid_sig)
+    assert response.status_code == 409 and "recorded donation" in response.json()["detail"]
+    assert client.get(f"/api/v1/matching/pools/{pool['id']}").json()["status"] == "closed"
+
+
 def test_settlement_preconditions(client, admin_token, treasury, rpc, settle_rpc, monkeypatch) -> None:
     from config import settings
 

@@ -27,11 +27,12 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from decimal import ROUND_HALF_EVEN, Decimal
+from decimal import ROUND_HALF_EVEN, Context, Decimal
 
 DEFAULT_RPC = "https://api.devnet.solana.com"
 USER_AGENT = "threshold-verify/1.0"
 QUANTUM = Decimal("0.000001")
+WIDE = Context(prec=400)  # the default 28 digits would raise for |value| >= 1e22
 # Sources whose readings live in region_features (the open-data export serves those columns).
 FEATURE_SOURCES = ("noaa_crw", "open_meteo_marine", "noaa_coastwatch_chl", "calcofi_bottle")
 
@@ -45,7 +46,7 @@ def format_number(value) -> str:
     num = float(value)
     if not math.isfinite(num):
         return "null"
-    out = format(Decimal(num).quantize(QUANTUM, rounding=ROUND_HALF_EVEN), "f")
+    out = format(Decimal(num).quantize(QUANTUM, rounding=ROUND_HALF_EVEN, context=WIDE), "f")
     if out.startswith("-") and set(out[1:]) <= {"0", "."}:
         out = out[1:]
     return out

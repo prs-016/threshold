@@ -292,7 +292,7 @@ def test_crossing_on_devnet_sends_release_once(eng, chain) -> None:
     add_trigger(eng, on_chain=True)
     add_reading(eng, "2026-11-25", 8.4, source="noaa_crw:gbr")
     result = oracle.run_oracle(eng)
-    assert result["decisions"] == {"released": 1}
+    assert result["decisions"] == {"sent": 1}
     check = oracle.list_checks(eng, "round_reef")[0]
     assert check["tx_signature"] == "ReleaseSig111"
     assert check["explorer_url"] == "https://explorer.solana.com/tx/ReleaseSig111?cluster=devnet"
@@ -307,9 +307,14 @@ def test_crossing_on_devnet_sends_release_once(eng, chain) -> None:
     assert [str(a.pubkey) for a in release_ix.accounts][:4] == [
         str(chain["round_pda"]), str(chain["trigger"]), NODE["oracle"], str(chain["escrow"]),
     ]
+    # Sent is not paid: the trigger stays open until its account says released.
+    trigger = oracle.get_trigger(eng, "round_reef", 0)
+    assert not trigger["released"] and trigger["release_tx"] == "ReleaseSig111"
+    chain["accounts"][str(chain["trigger"])] = encode_trigger(released=True)
+    assert oracle.run_oracle(eng)["decisions"] == {"already_released": 1}
     trigger = oracle.get_trigger(eng, "round_reef", 0)
     assert trigger["released"] and trigger["release_tx"] == "ReleaseSig111"
-    # Released triggers are not checked again.
+    # Released triggers are not checked again, and nothing was sent twice.
     assert oracle.run_oracle(eng)["checked"] == 0
     assert len(chain["sent"]) == 1
 

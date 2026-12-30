@@ -363,6 +363,16 @@ def settle_pool(pool_id: str, payload: SettleRequest, db: Session = Depends(get_
     signature = payload.signature.strip()
     if db.execute(text("SELECT 1 FROM matching_pools WHERE settlement_tx = :s"), {"s": signature}).fetchone():
         raise HTTPException(status_code=409, detail="That transaction already settled a pool")
+    # A donation already in the ledger (e.g. the sponsor's own Solana Pay gift to the NGO) is not a settlement:
+    # counting it again would report the same USDC as both a donation and a paid match.
+    if db.execute(
+        text(
+            "SELECT 1 FROM solana_pay_donations WHERE tx_signature = :s "
+            "UNION SELECT 1 FROM solana_transactions WHERE tx_hash = :s"
+        ),
+        {"s": signature},
+    ).fetchone():
+        raise HTTPException(status_code=409, detail="That transaction is a recorded donation, not a settlement")
     if not rpc_is_devnet_or_local(settings.solana_rpc_url):
         raise HTTPException(status_code=409, detail="Settlements are checked on devnet only; SOLANA_RPC_URL is not devnet")
     mint = (settings.solana_usdc_mint or "").strip()

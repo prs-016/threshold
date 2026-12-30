@@ -12,6 +12,7 @@ export const METRIC_LABELS = {
 export const DECISION_LABELS = {
   released: "Released",
   would_release: "Would release",
+  sent: "Sent, waiting for devnet",
   below_threshold: "Below threshold",
   before_trigger: "Reading older than trigger",
   no_data: "No data",

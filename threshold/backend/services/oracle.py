@@ -63,6 +63,10 @@ DECISION_WOULD_RELEASE = "would_release"
 DECISION_RELEASED = "released"
 DECISION_ALREADY_RELEASED = "already_released"
 DECISION_FAILED = "failed"
+# Sent but not yet seen on chain. The next run re-reads the trigger account and
+# marks it released only once the program says so; a dropped transaction is
+# simply sent again (the program refuses a second release).
+DECISION_SENT = "sent"
 
 TRIGGER_TABLES = (
     """
@@ -412,6 +416,18 @@ def _mark_released(engine: Engine, trigger: dict, tx_signature: Optional[str]) -
         )
 
 
+def _mark_sent(engine: Engine, trigger: dict, tx_signature: str) -> None:
+    """Keep the latest release signature without marking the trigger paid."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE round_triggers SET release_tx = :tx, updated_at = :at "
+                "WHERE round_id = :r AND trigger_index = :i"
+            ),
+            {"tx": tx_signature, "at": _now().isoformat(), "r": trigger["round_id"], "i": trigger["trigger_index"]},
+        )
+
+
 # ---------------------------------------------------------------------------
 # Chain helpers
 # ---------------------------------------------------------------------------
@@ -615,9 +631,10 @@ def check_trigger(engine: Engine, trigger: dict) -> dict:
     except Exception as exc:
         logger.warning("Trigger release failed for %s/%s: %s", trigger["round_id"], trigger["trigger_index"], exc)
         return _record_check(engine, trigger, region, reading, DECISION_FAILED, f"rpc_error: {type(exc).__name__}")
-    _mark_released(engine, trigger, signature)
-    logger.info("Trigger %s/%s released: %s", trigger["round_id"], trigger["trigger_index"], signature)
-    return _record_check(engine, trigger, region, reading, DECISION_RELEASED, None, signature)
+    _mark_sent(engine, trigger, signature)
+    logger.info("Trigger %s/%s release sent: %s", trigger["round_id"], trigger["trigger_index"], signature)
+    return _record_check(engine, trigger, region, reading, DECISION_SENT,
+                         "sent; marked released once the trigger account shows it", signature)
 
 
 def run_oracle(engine: Engine) -> dict:

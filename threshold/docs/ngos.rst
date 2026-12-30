@@ -50,8 +50,9 @@ Signing up
 
 The server checks, in order: the fields (website http(s), 1 to 8 known
 regions, email shape); the signed ``issued`` time; the ed25519 signature with
-solders (``services/voting.py``, the same check votes use); that no pending,
-verified or revoked NGO already has this EIN or wallet; then the EIN on
+solders (``services/voting.py``, the same check votes use); that no verified
+or revoked NGO already has this EIN and no application already uses this
+wallet; then the EIN on
 ProPublica's Nonprofit Explorer. An unknown EIN, or an IRS name that does not
 match the legal name (the registry's word test), is refused with 422 and the
 nonce is kept. If ProPublica cannot be reached the application is stored with

@@ -52,7 +52,7 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from decimal import ROUND_HALF_EVEN, Decimal
+from decimal import ROUND_HALF_EVEN, Context, Decimal
 from typing import Any, Iterable, Optional
 
 from sqlalchemy import text
@@ -63,6 +63,7 @@ logger = logging.getLogger(__name__)
 CANON_VERSION = 1
 FLOAT_DECIMALS = 6
 _QUANTUM = Decimal(1).scaleb(-FLOAT_DECIMALS)
+_WIDE = Context(prec=400)
 LEAF_PREFIX = b"\x00"
 NODE_PREFIX = b"\x01"
 RUN_LEAF_PREFIX = b"\x02"
@@ -129,7 +130,8 @@ def format_number(value: Any) -> str:
         return "null"
     if not math.isfinite(num):
         return "null"
-    out = format(Decimal(num).quantize(_QUANTUM, rounding=ROUND_HALF_EVEN), "f")
+    # A wide context: the default 28 digits would raise for |value| >= 1e22 (doubles reach ~1.8e308).
+    out = format(Decimal(num).quantize(_QUANTUM, rounding=ROUND_HALF_EVEN, context=_WIDE), "f")
     if out.startswith("-") and set(out[1:]) <= {"0", "."}:
         out = out[1:]
     return out

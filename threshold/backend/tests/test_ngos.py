@@ -148,8 +148,9 @@ def test_register_rejections(client) -> None:
     again["signature"] = _sign(other_kp, svc.build_registration_message(TNC_EIN, again["wallet"], good["nonce"], good["issued"]))
     assert client.post("/api/v1/ngos/register", json=again).status_code == 409
 
-    dup_ein = register(client, Keypair())
-    assert dup_ein.status_code == 409 and "EIN" in dup_ein.json()["detail"]
+    # A pending application does not lock its EIN (anyone can read an EIN on ProPublica).
+    second = register(client, Keypair())
+    assert second.status_code == 201, second.text
     dup_wallet = register(client, kp, ein=TNC_EIN, name="The Nature Conservancy")
     assert dup_wallet.status_code == 409 and "wallet" in dup_wallet.json()["detail"]
 
@@ -513,3 +514,20 @@ def test_verified_ngo_wallets_become_round_payout_wallets(client, admin_token, c
     round_three = _partner_round(_isolated, "baltic_sea", TNC_EIN)
     body = client.post(f"/api/v1/admin/chain/init-round/{round_three}", headers=headers).json()
     assert body["charity_wallet_source"] == "env" and body["charity_wallets"] == [env_wallet]
+
+
+def test_one_verified_ngo_per_ein_and_no_donations_before_approval(client, admin_token) -> None:
+    squatter_kp = Keypair()
+    squat = register(client, squatter_kp)
+    assert squat.status_code == 201, squat.text
+    # The squatter's pending application cannot see the EIN's donations.
+    token = sign_in(client, squatter_kp).json()["token"]
+    dash = client.get("/api/v1/ngos/me/dashboard", headers=bearer(token))
+    assert dash.status_code == 200 and dash.json()["donations"] == []
+    # The real charity can still apply and be approved...
+    _kp, real = verified_ngo(client, admin_token)
+    assert real["status"] == "verified"
+    # ...and then the EIN is locked: no new application, and the squatter cannot be approved.
+    assert register(client, Keypair()).status_code == 409
+    again = client.post(f"{ADMIN}/{squat.json()['ngo']['id']}/approve", headers={"X-Admin-Token": admin_token})
+    assert again.status_code == 409

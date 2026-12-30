@@ -360,10 +360,15 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
         message = svc.build_registration_message(ein, payload.wallet.strip(), payload.nonce, payload.issued)
         # Signature first: a bad request must not burn someone's nonce.
         wallet = svc.verify_signed(payload.wallet, message, payload.signature, payload.issued, "registration", now)
+        # A pending application does not lock its EIN: anyone can read an EIN and
+        # legal name on ProPublica, so a squatter must not block the real charity.
+        # Several pending applications for one EIN can wait; an admin approves at
+        # most one (admin_approve refuses a second verified NGO for an EIN).
         clash = db.execute(
             text(
-                "SELECT ein, wallet FROM ngos WHERE status IN ('pending', 'verified', 'revoked') "
-                "AND (REPLACE(ein, '-', '') = :digits OR wallet = :wallet)"
+                "SELECT ein, wallet FROM ngos WHERE "
+                "(status IN ('verified', 'revoked') AND REPLACE(ein, '-', '') = :digits) "
+                "OR (status IN ('pending', 'verified', 'revoked') AND wallet = :wallet)"
             ),
             {"digits": svc.ein_digits(ein), "wallet": wallet},
         ).fetchone()
@@ -498,10 +503,18 @@ def update_me(payload: UpdateRequest, response: Response, ngo=Depends(current_ng
     return _private(_row_or_404(db, ngo["id"]), _region_names(db))
 
 
+def _visible_donations(db: Session, ngo: dict) -> list[dict]:
+    """Donations are tied to an EIN, so only a verified NGO sees them: an
+    application that an admin has not approved could belong to anyone."""
+    if ngo["status"] != svc.STATUS_VERIFIED:
+        return []
+    return svc.donations_received(db, ngo["ein"], ngo["wallet"])
+
+
 @router.get("/ngos/me/dashboard", response_model=Dashboard, summary="Donations received, totals by region, region scores and alerts")
 def get_dashboard(response: Response, ngo=Depends(current_ngo), db: Session = Depends(get_db)) -> Dashboard:
     _no_store(response)
-    donations = svc.donations_received(db, ngo["ein"], ngo["wallet"])
+    donations = _visible_donations(db, ngo)
     regions, alerts = svc.region_status(db, svc.split_regions(ngo["regions"]))
     return Dashboard(
         ngo=_private(ngo, _region_names(db)),
@@ -521,7 +534,7 @@ def get_dashboard(response: Response, ngo=Depends(current_ngo), db: Session = De
     responses={200: {"content": {"text/csv": {}}}},
 )
 def get_donations_csv(ngo=Depends(current_ngo), db: Session = Depends(get_db)) -> Response:
-    body = svc.donations_csv(svc.donations_received(db, ngo["ein"], ngo["wallet"]))
+    body = svc.donations_csv(_visible_donations(db, ngo))
     return Response(
         content=body,
         media_type="text/csv; charset=utf-8",

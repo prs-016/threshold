@@ -176,3 +176,19 @@ test("devnet instruction builders work offline with Anchor", async () => {
 test("PublicKey sanity for the IDL address", () => {
   assert.doesNotThrow(() => new PublicKey(loadIdl().address));
 });
+
+test("devnet mode refuses an RPC URL that is not devnet or a local validator", () => {
+  const { isDevnetOrLocalUrl } = client;
+  assert.equal(isDevnetOrLocalUrl("https://api.devnet.solana.com"), true);
+  assert.equal(isDevnetOrLocalUrl("http://127.0.0.1:8899"), true);
+  assert.equal(isDevnetOrLocalUrl("https://api.mainnet-beta.solana.com"), false);
+  assert.equal(isDevnetOrLocalUrl("https://mainnet.example.com/?cluster=devnet"), false);
+  assert.equal(isDevnetOrLocalUrl("not a url"), false);
+  const wallet = Keypair.generate();
+  const programId = Keypair.generate().publicKey.toBase58();
+  const mainnet = new ThresholdFundClient({ mode: "devnet", programId, wallet, rpcUrl: "https://api.mainnet-beta.solana.com" });
+  assert.equal(mainnet.isConfiguredForDevnet(), false);
+  assert.match(mainnet.missingConfigMessage(), /devnet/);
+  const devnet = new ThresholdFundClient({ mode: "devnet", programId, wallet, rpcUrl: "https://api.devnet.solana.com" });
+  assert.equal(devnet.isConfiguredForDevnet(), true);
+});
